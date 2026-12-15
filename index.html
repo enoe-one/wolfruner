@@ -1,393 +1,719 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
+  <!-- Métadonnées et configuration responsive -->
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cache-Cache 3D : Le Loup et les Villageois</title>
-  <!-- Favicon SVG intégré pour éviter l'erreur 404 -->
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐺</text></svg>">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cache-Cache 3D — Le Loup et les Villageois</title>
+
+  <!-- Icône SVG intégrée pour éviter les erreurs 404 de favicon.ico -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23111827'/%3E%3Ctext x='50%25' y='55%25' dominant-baseline='middle' text-anchor='middle' font-size='34'%3E%F0%9F%90%BA%3C/text%3E%3C/svg%3E" />
+
+  <!-- Police Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Google Fonts -->
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <!-- Three.js (CDN fiable avec fallback automatique) & Tone.js -->
-  <script src="https://unpkg.com/three@0.160.0/build/three.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js';"></script>
-  <script src="https://unpkg.com/tone@14.8.49/build/Tone.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js';"></script>
 
   <style>
-    body {
-      font-family: 'Inter', sans-serif;
+    /* Configuration typographique et verrouillage du plein écran */
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
       background-color: #090d16;
       color: #f8fafc;
-      margin: 0;
-      overflow: hidden;
-      user-select: none;
     }
-    h1, h2, h3, .font-game {
-      font-family: 'Fredoka', sans-serif;
-    }
+
+    /* Canvas 3D occupant 100% de l'écran */
     #game-canvas {
-      display: block;
+      position: fixed;
+      inset: 0;
       width: 100vw;
       height: 100vh;
-      position: fixed;
-      top: 0;
-      left: 0;
+      display: block;
       z-index: 1;
     }
+
+    /* Effets visuels d'état en jeu */
     .glass-panel {
-      background: rgba(15, 23, 42, 0.82);
+      background: rgba(15, 23, 42, 0.78);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
     }
-    .btn-primary {
-      background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
-      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-      box-shadow: 0 4px 15px rgba(245, 158, 11, 0.35);
+
+    .btn-game {
+      transition: transform 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
     }
-    .btn-primary:hover:not(:disabled) {
+    .btn-game:hover:not(:disabled) {
       transform: translateY(-2px);
-      box-shadow: 0 8px 25px rgba(245, 158, 11, 0.55);
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
     }
-    .btn-primary:active:not(:disabled) {
-      transform: translateY(0);
+    .btn-game:active:not(:disabled) {
+      transform: translateY(1px);
     }
-    .btn-secondary {
-      background: rgba(30, 41, 59, 0.9);
-      border: 1px solid rgba(148, 163, 184, 0.25);
-      transition: all 0.2s ease;
+
+    /* Viseur central en vue première personne */
+    #crosshair {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 10px;
+      height: 10px;
+      margin-left: -5px;
+      margin-top: -5px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.9);
+      box-shadow: 0 0 10px rgba(255, 255, 255, 0.95), 0 0 2px rgba(0, 0, 0, 0.9);
+      pointer-events: none;
+      z-index: 20;
     }
-    .btn-secondary:hover:not(:disabled) {
-      background: rgba(51, 65, 85, 0.95);
-      border-color: rgba(255, 255, 255, 0.4);
-      transform: translateY(-1px);
+
+    /* Overlay d'invisibilité pour le villageois */
+    #invis-vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.03) 45%, rgba(56, 189, 248, 0.26) 100%);
+      box-shadow: inset 0 0 80px rgba(56, 189, 248, 0.45);
     }
-    .pulse-danger {
-      animation: pulseDanger 1s infinite alternate;
+
+    /* Overlay de sprint final (Speed x2) */
+    #sprint-vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 14;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      background: radial-gradient(circle, rgba(239, 68, 68, 0) 55%, rgba(239, 68, 68, 0.25) 100%);
     }
-    @keyframes pulseDanger {
-      from { box-shadow: inset 0 0 25px rgba(220, 38, 38, 0.15); }
-      to { box-shadow: inset 0 0 70px rgba(220, 38, 38, 0.55); }
+
+    /* Contrôles tactiles mobiles */
+    .touch-zone {
+      touch-action: none;
     }
-    .flash-pouf {
-      animation: flashPouf 0.6s ease-out forwards;
-    }
-    @keyframes flashPouf {
-      0% { background: rgba(168, 85, 247, 0.85); }
-      100% { background: rgba(168, 85, 247, 0); }
-    }
-    /* Custom scrollbar */
-    ::-webkit-scrollbar { width: 6px; }
-    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
-    ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.5); border-radius: 9999px; }
   </style>
 </head>
 <body>
-
-  <!-- Canvas 3D Three.js (toujours actif en fond avec caméra orbitale sur le menu) -->
+  <!-- Toile de rendu 3D -->
   <canvas id="game-canvas"></canvas>
 
-  <!-- Effet plein écran (Flash Pouf / Danger Sprint Final) -->
-  <div id="screen-fx" class="fixed inset-0 pointer-events-none z-20 transition-all duration-300"></div>
+  <!-- Effets visuels périphériques -->
+  <div id="invis-vignette"></div>
+  <div id="sprint-vignette"></div>
+  <div id="crosshair" class="hidden"></div>
 
-  <!-- Écran noir du Loup pendant les 10 premières secondes -->
-  <div id="wolf-blind-overlay" class="hidden fixed inset-0 bg-black z-30 flex flex-col items-center justify-center text-center p-6">
-    <div class="text-red-500 text-xl sm:text-2xl font-bold uppercase tracking-widest mb-3 animate-pulse">
-      🐺 Tu es le Loup !
-    </div>
-    <p class="text-slate-400 max-w-md mb-8 text-sm sm:text-base">
-      Les villageois s'enfuient pour se cacher autour du lac et de la maison. Prépare-toi à chasser !
-    </p>
-    <div id="wolf-countdown-number" class="font-game text-8xl sm:text-9xl font-bold text-white drop-shadow-[0_0_30px_rgba(239,68,68,0.8)]">
-      10
-    </div>
-  </div>
+  <!-- Bandeau d'état connexion / notifications -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
 
-  <!-- ==================== 1. MENU PRINCIPAL ==================== -->
-  <div id="view-menu" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/45 backdrop-blur-[2px]">
-    <div class="glass-panel w-full max-w-md rounded-3xl p-7 sm:p-9 text-center">
-      <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold uppercase tracking-wider mb-4">
-        <span>🌲 Multijoueur 3D Temps Réel</span>
+  <!-- ===================================================================== -->
+  <!-- ÉCRAN 1 : MENU PRINCIPAL                                              -->
+  <!-- ===================================================================== -->
+  <section id="screen-menu" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm overflow-y-auto">
+    <div class="glass-panel w-full max-w-xl rounded-3xl p-6 sm:p-8 my-auto">
+      <div class="flex items-center justify-between gap-3 mb-2">
+        <span id="conn-badge" class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          Connexion multijoueur...
+        </span>
+        <span class="text-xs font-medium text-slate-400">FPS 3D • 1 Loup vs Villageois</span>
       </div>
-      <h1 class="text-3xl sm:text-4xl font-bold text-white tracking-tight mb-2">
-        Cache-Cache <span class="text-amber-400">3D</span>
-      </h1>
-      <p class="text-slate-300 text-sm mb-7">Le Loup et les Villageois</p>
 
-      <div class="text-left mb-6">
-        <label for="player-pseudo" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-          Ton Pseudo
+      <h1 class="text-3xl sm:text-5xl font-black tracking-tight text-white mt-2">
+        LE LOUP &amp; <span class="text-amber-400">VILLAGEOIS</span>
+      </h1>
+      <p class="text-slate-300 text-sm sm:text-base mt-2 leading-relaxed">
+        Explore une grande carte avec lac, ponton et maison en vue première personne. Cache-toi avec tes pouvoirs ou traque les villageois avant la fin du chrono !
+      </p>
+
+      <!-- Choix du pseudo -->
+      <div class="mt-6">
+        <label for="input-pseudo" class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
+          Ton pseudo de joueur
         </label>
         <input
-          id="player-pseudo"
+          id="input-pseudo"
           type="text"
-          maxlength="16"
-          placeholder="Ex: ChasseurDuLac"
-          class="w-full px-4 py-3.5 rounded-2xl bg-slate-900/90 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-amber-400 transition text-base font-medium"
+          maxlength="18"
+          placeholder="Ex: ChasseurLibre"
+          class="w-full px-4 py-3 rounded-xl bg-slate-900/90 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-400/25 font-semibold"
         />
       </div>
 
-      <div class="space-y-3.5">
-        <button id="btn-goto-create" class="btn-primary w-full py-3.5 px-6 rounded-2xl font-game text-lg font-bold text-slate-950 flex items-center justify-center gap-2.5 cursor-pointer">
-          <span>➕ Créer une partie</span>
+      <!-- Boutons principaux : Créer / Rejoindre -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6">
+        <button
+          id="btn-go-create"
+          type="button"
+          class="btn-game flex items-center justify-center gap-3 px-6 py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 text-slate-950 font-extrabold text-base sm:text-lg shadow-lg shadow-orange-600/25 cursor-pointer"
+        >
+          <span>🐺</span>
+          <span>Créer une partie</span>
         </button>
-        <button id="btn-goto-join" class="btn-secondary w-full py-3.5 px-6 rounded-2xl font-game text-lg font-semibold text-white flex items-center justify-center gap-2.5 cursor-pointer">
-          <span>🔍 Rejoindre une partie</span>
+
+        <button
+          id="btn-go-browse"
+          type="button"
+          class="btn-game flex items-center justify-center gap-3 px-6 py-4 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 font-bold text-base sm:text-lg cursor-pointer"
+        >
+          <span>🔎</span>
+          <span>Rejoindre une partie</span>
         </button>
       </div>
 
-      <div id="auth-status-badge" class="mt-6 text-xs text-slate-400 flex items-center justify-center gap-2">
-        <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
-        <span>Connexion au serveur multijoueur...</span>
+      <!-- Règles rapides résumées -->
+      <div class="mt-6 pt-5 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-300">
+        <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800">
+          <div class="font-bold text-amber-400 mb-1">🐺 Le Loup</div>
+          Attente 10s (10..RUN). 1 min à Speed ×1 (+10 pts), puis 20s à Speed ×2 (+5 pts). Pouvoir Omniscience (×2).
+        </div>
+        <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800">
+          <div class="font-bold text-emerald-400 mb-1">🏡 Villageois</div>
+          Survie 1m20 = +20 pts (-2 pts / pouvoir utilisé). Pouvoirs : Invisibilité, Run!, Pouf!.
+        </div>
+        <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800">
+          <div class="font-bold text-sky-400 mb-1">🎮 Commandes</div>
+          ZQSD / Flèches pour bouger, Souris pour viser, Espace pour sauter, 1/2/3 pour pouvoirs.
+        </div>
       </div>
     </div>
-  </div>
+  </section>
 
-  <!-- ==================== 2. PAGE REJOINDRE UNE PARTIE ==================== -->
-  <div id="view-join" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
-    <div class="glass-panel w-full max-w-2xl rounded-3xl p-6 sm:p-8 flex flex-col max-h-[88vh]">
-      <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+  <!-- ===================================================================== -->
+  <!-- ÉCRAN 2 : RECHERCHER / REJOINDRE UNE PARTIE                          -->
+  <!-- ===================================================================== -->
+  <section id="screen-browse" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm overflow-y-auto">
+    <div class="glass-panel w-full max-w-3xl rounded-3xl p-6 sm:p-8 my-auto">
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-800">
         <div>
-          <h2 class="text-2xl sm:text-3xl font-bold text-white">Parties disponibles</h2>
-          <p class="text-slate-400 text-xs sm:text-sm">Rejoins une salle d'attente en cours</p>
+          <h2 class="text-2xl sm:text-3xl font-black text-white">Parties disponibles</h2>
+          <p class="text-xs sm:text-sm text-slate-400 mt-0.5">Sélectionne une salle ouverte pour rejoindre tes amis en direct.</p>
         </div>
         <div class="flex items-center gap-2">
-          <button id="btn-refresh-rooms" class="btn-secondary px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-200 cursor-pointer">
-            🔄 Actualiser
+          <button
+            id="btn-refresh-rooms"
+            type="button"
+            class="btn-game px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold border border-slate-700 cursor-pointer"
+          >
+            ↻ Actualiser
           </button>
-          <button id="btn-back-from-join" class="btn-secondary px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-300 cursor-pointer">
+          <button
+            id="btn-browse-back"
+            type="button"
+            class="btn-game px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 text-sm font-semibold border border-slate-700 cursor-pointer"
+          >
             ← Retour
           </button>
         </div>
       </div>
 
-      <div id="rooms-list" class="flex-1 overflow-y-auto space-y-3 pr-1 min-h-[220px]">
-        <!-- Liste injectée dynamiquement -->
+      <!-- Liste dynamique des salles -->
+      <div id="rooms-list" class="mt-5 space-y-3 max-h-[55vh] overflow-y-auto pr-1">
+        <div class="text-center py-10 text-slate-400 text-sm">Chargement des parties...</div>
       </div>
     </div>
-  </div>
+  </section>
 
-  <!-- ==================== 3. LOBBY / SALLE D'ATTENTE ==================== -->
-  <div id="view-lobby" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
-    <div class="glass-panel w-full max-w-3xl rounded-3xl p-6 sm:p-8 flex flex-col max-h-[92vh] overflow-y-auto">
-      <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-700/70 pb-5 mb-6">
+  <!-- ===================================================================== -->
+  <!-- ÉCRAN 3 : SALON D'ATTENTE (CONFIGURATION & JOUEURS)                  -->
+  <!-- ===================================================================== -->
+  <section id="screen-lobby" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm overflow-y-auto">
+    <div class="glass-panel w-full max-w-4xl rounded-3xl p-6 sm:p-8 my-auto">
+      <div class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-800">
         <div>
-          <div class="flex items-center gap-2.5">
-            <h2 id="lobby-room-title" class="text-2xl sm:text-3xl font-bold text-white">Salle d'attente</h2>
-            <span id="lobby-code-badge" class="px-3 py-1 rounded-lg bg-amber-500/20 text-amber-300 font-mono text-xs font-bold border border-amber-500/30">
-              #----
+          <div class="flex items-center gap-3">
+            <span class="px-3 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-400/30 text-xs font-extrabold tracking-wider">
+              CODE : <span id="lobby-room-code">------</span>
+            </span>
+            <span id="lobby-status-badge" class="px-3 py-1 rounded-lg bg-slate-800 text-slate-300 text-xs font-semibold">
+              En attente de joueurs
             </span>
           </div>
-          <p id="lobby-subtitle" class="text-slate-400 text-xs sm:text-sm mt-1">En attente des joueurs (minimum 2 joueurs requis)</p>
+          <h2 id="lobby-room-name" class="text-2xl sm:text-3xl font-black text-white mt-2">Salon de jeu</h2>
         </div>
-        <button id="btn-leave-lobby" class="btn-secondary px-4 py-2.5 rounded-xl text-sm font-semibold text-rose-300 hover:text-rose-200 cursor-pointer">
+
+        <button
+          id="btn-leave-lobby"
+          type="button"
+          class="btn-game px-4 py-2.5 rounded-xl bg-rose-950/70 hover:bg-rose-900 text-rose-200 border border-rose-700/50 text-sm font-bold cursor-pointer"
+        >
           Quitter le salon
         </button>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-        <!-- Colonne Joueurs -->
-        <div class="bg-slate-900/70 rounded-2xl p-5 border border-slate-800 flex flex-col">
-          <div class="flex items-center justify-between mb-3">
-            <h3 class="font-bold text-slate-200 text-base">Joueurs connectés (<span id="lobby-player-count">1</span>)</h3>
-            <button id="btn-add-bot" class="hidden text-xs px-3 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-300 border border-indigo-500/40 font-semibold transition cursor-pointer">
-              🤖 + Ajouter un Bot
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-6">
+        <!-- Colonne gauche : Liste des joueurs (min 2 joueurs) -->
+        <div class="lg:col-span-7 bg-slate-900/70 border border-slate-800 rounded-2xl p-4 sm:p-5">
+          <div class="flex items-center justify-between gap-2 mb-4">
+            <h3 class="font-bold text-white text-base">
+              Joueurs dans le salon (<span id="lobby-player-count">0</span>/8)
+            </h3>
+            <button
+              id="btn-add-bot"
+              type="button"
+              class="btn-game px-3 py-1.5 rounded-xl bg-indigo-600/80 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+              title="Ajoute un villageois bot pour tester la partie rapidement"
+            >
+              + Ajouter un Bot
             </button>
           </div>
-          <div id="lobby-players-list" class="space-y-2.5 flex-1 max-h-[240px] overflow-y-auto">
-            <!-- Joueurs injectés ici -->
-          </div>
+
+          <div id="lobby-players-list" class="space-y-2.5 max-h-64 overflow-y-auto"></div>
+
+          <p id="lobby-min-hint" class="mt-3 text-xs text-amber-300/90 font-medium">
+            ⚠️ Minimum 2 joueurs requis pour lancer la partie (tu peux aussi ajouter un Bot pour tester).
+          </p>
         </div>
 
-        <!-- Colonne Paramètres -->
-        <div class="bg-slate-900/70 rounded-2xl p-5 border border-slate-800 flex flex-col justify-between">
-          <div>
-            <h3 class="font-bold text-slate-200 text-base mb-4">Paramètres de la partie</h3>
-            
-            <!-- Nombre de rounds -->
-            <div class="mb-5">
-              <div class="flex justify-between items-center mb-2">
-                <label class="text-sm text-slate-300 font-medium">Nombre de rounds</label>
-                <span id="setting-rounds-val" class="px-2.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 font-bold text-sm">3</span>
-              </div>
-              <input id="setting-rounds" type="range" min="1" max="5" value="3" class="w-full accent-amber-500 cursor-pointer" />
-              <div class="flex justify-between text-[11px] text-slate-500 mt-1">
-                <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span>
-              </div>
+        <!-- Colonne droite : Paramètres de la partie -->
+        <div class="lg:col-span-5 bg-slate-900/70 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
+          <div class="space-y-5">
+            <h3 class="font-bold text-white text-base">Paramètres de la partie</h3>
+
+            <!-- Nombre de rounds (1 à 5) -->
+            <div>
+              <label for="setting-rounds" class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
+                Nombre de rounds (1 - 5)
+              </label>
+              <select
+                id="setting-rounds"
+                class="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 text-white font-bold focus:outline-none focus:border-amber-400"
+              >
+                <option value="1">1 Round</option>
+                <option value="2">2 Rounds</option>
+                <option value="3" selected>3 Rounds</option>
+                <option value="4">4 Rounds</option>
+                <option value="5">5 Rounds</option>
+              </select>
             </div>
 
-            <!-- Atouts / Pouvoirs -->
-            <div class="mb-4">
-              <label class="block text-sm text-slate-300 font-medium mb-2">Atouts & Pouvoirs spéciaux</label>
+            <!-- Atouts / Pouvoirs (Oui / Non) -->
+            <div>
+              <span class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
+                Atouts &amp; Pouvoirs actifs
+              </span>
               <div class="grid grid-cols-2 gap-2.5">
-                <button id="btn-powers-yes" type="button" class="py-2.5 px-3 rounded-xl font-semibold text-sm border transition cursor-pointer bg-emerald-500/20 border-emerald-500 text-emerald-300">
-                  ✨ Oui (Activés)
+                <button
+                  id="setting-perks-yes"
+                  type="button"
+                  class="py-2.5 px-3 rounded-xl font-bold text-sm border transition cursor-pointer bg-emerald-500/20 text-emerald-300 border-emerald-400"
+                >
+                  ✓ Oui (Actif)
                 </button>
-                <button id="btn-powers-no" type="button" class="py-2.5 px-3 rounded-xl font-semibold text-sm border transition cursor-pointer bg-slate-800/80 border-slate-700 text-slate-400">
-                  🚫 Non (Classique)
+                <button
+                  id="setting-perks-no"
+                  type="button"
+                  class="py-2.5 px-3 rounded-xl font-bold text-sm border transition cursor-pointer bg-slate-950 text-slate-400 border-slate-700"
+                >
+                  ✕ Non (Désactivé)
                 </button>
               </div>
             </div>
           </div>
 
-          <div class="text-xs text-slate-400 bg-slate-950/60 p-3 rounded-xl border border-slate-800/80">
-            💡 <strong>Rappel :</strong> Le Loup attend 10s, puis chasse 1m20 (speed ×2 les 20 dernières secondes).
-          </div>
+          <button
+            id="btn-start-match"
+            type="button"
+            disabled
+            class="btn-game mt-6 w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 disabled:from-slate-700 disabled:to-slate-800 disabled:text-slate-400 text-slate-950 font-black text-base shadow-lg cursor-pointer disabled:cursor-not-allowed"
+          >
+            Lancer la partie
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- ÉCRAN 4 : HUD EN JEU (3D PREMIÈRE PERSONNE)                          -->
+  <!-- ===================================================================== -->
+  <div id="hud-game" class="fixed inset-0 z-20 hidden pointer-events-none">
+    <!-- Barre supérieure : Round, Chrono, Phase & Score -->
+    <div class="flex flex-wrap items-start justify-between gap-3 p-3 sm:p-5">
+      <div class="glass-panel rounded-2xl px-4 py-3 pointer-events-auto">
+        <div class="flex items-center gap-3">
+          <span id="hud-round" class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300">
+            Round 1 / 3
+          </span>
+          <span id="hud-role" class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300">
+            Villageois
+          </span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-3">
+          <span id="hud-timer" class="text-3xl sm:text-4xl font-black text-white tabular-nums">01:20</span>
+          <span id="hud-phase-label" class="text-xs sm:text-sm font-bold text-slate-300">Phase de chasse</span>
         </div>
       </div>
 
-      <!-- Bouton Lancer -->
-      <div id="host-controls" class="hidden">
-        <button id="btn-start-game" disabled class="btn-primary w-full py-4 rounded-2xl font-game text-xl font-bold text-slate-950 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
-          🚀 Lancer la partie (Min. 2 joueurs)
+      <!-- Score & Survivants -->
+      <div class="glass-panel rounded-2xl px-4 py-3 text-right pointer-events-auto">
+        <div class="text-xs text-slate-400 font-semibold">Ton score total</div>
+        <div id="hud-score" class="text-2xl sm:text-3xl font-black text-amber-400 tabular-nums">0 pts</div>
+        <div class="text-xs text-slate-300 mt-1">
+          Villageois restants : <span id="hud-alive-count" class="font-bold text-emerald-400">0</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Indicateur de direction Omniscience (pour le Loup) -->
+    <div id="omniscience-compass" class="hidden fixed top-28 left-1/2 -translate-x-1/2 glass-panel px-5 py-2.5 rounded-full border-amber-400/50 text-amber-300 font-extrabold text-sm shadow-lg">
+      🧭 <span id="omniscience-text">Villageois détectés !</span>
+    </div>
+
+    <!-- Message contextuel central (ex: capture, pouvoir, sprint x2) -->
+    <div id="hud-banner" class="hidden fixed top-36 left-1/2 -translate-x-1/2 glass-panel px-6 py-3 rounded-2xl text-center max-w-md">
+      <div id="hud-banner-title" class="font-black text-base sm:text-lg text-white"></div>
+      <div id="hud-banner-sub" class="text-xs text-slate-300 mt-0.5"></div>
+    </div>
+
+    <!-- Aide au verrouillage souris / menu pause -->
+    <div class="fixed bottom-4 left-4 right-4 flex flex-col sm:flex-row items-center sm:items-end justify-between gap-3">
+      <!-- Boutons de pouvoirs (cliquables ou touches 1, 2, 3) -->
+      <div id="hud-powers" class="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 pointer-events-auto"></div>
+
+      <!-- Contrôles & Quitter -->
+      <div class="flex items-center gap-2 pointer-events-auto">
+        <button
+          id="btn-lock-pointer"
+          type="button"
+          class="btn-game px-3.5 py-2 rounded-xl glass-panel text-xs font-bold text-sky-300 hover:text-white cursor-pointer"
+        >
+          🖱️ Capturer la caméra
+        </button>
+        <button
+          id="btn-quit-match"
+          type="button"
+          class="btn-game px-3.5 py-2 rounded-xl bg-rose-950/80 hover:bg-rose-900 text-rose-200 border border-rose-700/50 text-xs font-bold cursor-pointer"
+        >
+          Quitter
         </button>
       </div>
-      <div id="guest-wait-msg" class="hidden text-center py-3.5 px-4 rounded-2xl bg-slate-900/80 border border-slate-800 text-amber-300 text-sm font-medium">
-        ⏳ En attente que l'hôte lance la partie...
+    </div>
+
+    <!-- Contrôles tactiles mobiles (visibles sur petits écrans) -->
+    <div id="mobile-controls" class="sm:hidden fixed inset-x-4 bottom-28 flex items-end justify-between pointer-events-none">
+      <div id="touch-pad" class="touch-zone pointer-events-auto w-28 h-28 rounded-full bg-slate-900/65 border border-slate-600/50 flex items-center justify-center relative">
+        <div id="touch-knob" class="w-11 h-11 rounded-full bg-amber-400/85 shadow-lg"></div>
+      </div>
+      <div class="flex flex-col gap-2 pointer-events-auto">
+        <button id="btn-mobile-jump" type="button" class="px-4 py-3 rounded-2xl bg-slate-900/75 border border-slate-600/50 text-white font-bold text-xs">
+          SAUT
+        </button>
       </div>
     </div>
   </div>
 
-  <!-- ==================== 4. HUD EN JEU (PREMIÈRE PERSONNE) ==================== -->
-  <div id="view-hud" class="hidden fixed inset-0 z-20 pointer-events-none">
-    
-    <!-- Barre supérieure : Round, Timer, Rôle -->
-    <div class="flex items-start justify-between p-4 sm:p-6 gap-4">
-      <!-- Info Round & Rôle -->
-      <div class="glass-panel rounded-2xl px-4 py-3 flex items-center gap-4">
-        <div>
-          <div class="text-[11px] uppercase tracking-wider text-slate-400 font-bold">Manche</div>
-          <div id="hud-round" class="font-game text-lg sm:text-xl font-bold text-white">1 / 3</div>
-        </div>
-        <div class="h-8 w-px bg-slate-700"></div>
-        <div>
-          <div class="text-[11px] uppercase tracking-wider text-slate-400 font-bold">Ton Rôle</div>
-          <div id="hud-role" class="font-game text-lg sm:text-xl font-bold text-emerald-400">🏡 Villageois</div>
-        </div>
-      </div>
-
-      <!-- Chronomètre central -->
-      <div id="hud-timer-box" class="glass-panel rounded-2xl px-6 py-3 text-center min-w-[140px]">
-        <div id="hud-phase-label" class="text-[11px] uppercase tracking-wider text-amber-400 font-bold">Cachez-vous !</div>
-        <div id="hud-timer" class="font-game text-3xl sm:text-4xl font-bold text-white tabular-nums">0:10</div>
-      </div>
-
-      <!-- Bouton Quitter / Scores -->
-      <div class="flex flex-col items-end gap-2 pointer-events-auto">
-        <div class="flex items-center gap-2">
-          <button id="btn-toggle-scores" class="glass-panel px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-200 hover:bg-slate-800 transition cursor-pointer">
-            🏆 Scores (Tab)
-          </button>
-          <button id="btn-quit-match" class="glass-panel px-3.5 py-2.5 rounded-xl text-xs font-bold text-rose-300 hover:bg-rose-950/60 transition cursor-pointer">
-            Quitter
-          </button>
-        </div>
-        <div id="hud-alive-count" class="glass-panel px-3 py-1.5 rounded-xl text-xs text-slate-300 font-medium">
-          Villageois en vie : <span class="text-emerald-400 font-bold">1</span>
-        </div>
-      </div>
+  <!-- ===================================================================== -->
+  <!-- ÉCRAN NOIR D'ATTENTE DU LOUP (10..9..8... RUN)                       -->
+  <!-- ===================================================================== -->
+  <div id="wolf-blindfold" class="fixed inset-0 z-40 hidden flex-col items-center justify-center bg-black text-white p-6 text-center">
+    <div class="text-xs font-extrabold uppercase tracking-[0.25em] text-amber-400 mb-3">
+      Tu es le Loup — Prépare-toi
     </div>
-
-    <!-- Réticule central & Invite PointerLock -->
-    <div id="crosshair" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-white/70 shadow-[0_0_6px_#000]"></div>
-
-    <div id="pointer-lock-banner" class="pointer-events-auto fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 glass-panel px-7 py-5 rounded-3xl text-center max-w-sm cursor-pointer border-amber-400/50">
-      <div class="text-3xl mb-2">🖱️</div>
-      <h3 class="font-game text-xl font-bold text-white mb-1">Clique pour contrôler la caméra</h3>
-      <p class="text-xs text-slate-300">ZQSD / Flèches pour bouger • Espace pour sauter • Touches 1, 2, 3 pour les pouvoirs</p>
+    <div id="wolf-countdown-num" class="text-7xl sm:text-9xl font-black text-white tabular-nums tracking-tight">
+      10
     </div>
+    <p class="text-slate-400 text-sm sm:text-base mt-4 max-w-md">
+      Les villageois se cachent sur la carte... Dès <span class="text-amber-400 font-bold">RUN</span>, tu pourras bouger et chasser !
+    </p>
+  </div>
 
-    <!-- Flèches directionnelles Omniscience (Loup) -->
-    <div id="omniscience-indicators" class="fixed inset-0 pointer-events-none overflow-hidden"></div>
-
-    <!-- Flux de notifications d'événements en direct -->
-    <div id="event-feed" class="fixed top-28 left-4 sm:left-6 space-y-2 max-w-xs sm:max-w-sm"></div>
-
-    <!-- Barre des Pouvoirs en bas -->
-    <div id="hud-powers-container" class="fixed bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-3 sm:gap-4 px-4">
-      <!-- Injecté dynamiquement selon le rôle et l'activation des atouts -->
-    </div>
-
-    <!-- Contrôles Tactiles Mobiles (si écran tactile détecté) -->
-    <div id="mobile-controls" class="hidden pointer-events-auto fixed bottom-24 inset-x-4 flex justify-between items-end">
-      <div class="grid grid-cols-3 gap-1.5 w-32 h-32">
-        <div></div>
-        <button id="mob-up" class="glass-panel rounded-xl flex items-center justify-center text-lg font-bold active:bg-amber-500/40">▲</button>
-        <div></div>
-        <button id="mob-left" class="glass-panel rounded-xl flex items-center justify-center text-lg font-bold active:bg-amber-500/40">◀</button>
-        <button id="mob-down" class="glass-panel rounded-xl flex items-center justify-center text-lg font-bold active:bg-amber-500/40">▼</button>
-        <button id="mob-right" class="glass-panel rounded-xl flex items-center justify-center text-lg font-bold active:bg-amber-500/40">▶</button>
+  <!-- ===================================================================== -->
+  <!-- RÉCAPITULATIF DE FIN DE ROUND / FIN DE PARTIE                         -->
+  <!-- ===================================================================== -->
+  <div id="round-summary-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+    <div class="glass-panel w-full max-w-xl rounded-3xl p-6 sm:p-8 text-center">
+      <div id="summary-tag" class="inline-block px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-amber-500/20 text-amber-300 mb-2">
+        Fin du Round
       </div>
-      <div class="flex flex-col gap-2">
-        <button id="mob-turn-left" class="glass-panel px-4 py-3 rounded-xl text-sm font-bold">↺ Vue</button>
-        <button id="mob-turn-right" class="glass-panel px-4 py-3 rounded-xl text-sm font-bold">↻ Vue</button>
-        <button id="mob-jump" class="glass-panel px-5 py-4 rounded-xl text-sm font-bold bg-amber-500/30">Sauter</button>
-      </div>
-    </div>
+      <h2 id="summary-title" class="text-2xl sm:text-4xl font-black text-white">Résultats de la manche</h2>
+      <p id="summary-desc" class="text-sm text-slate-300 mt-2"></p>
 
-    <!-- Tableau des scores (Tab) -->
-    <div id="scoreboard-overlay" class="hidden fixed inset-0 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4 z-30">
-      <div class="glass-panel w-full max-w-lg rounded-3xl p-6">
-        <h3 class="font-game text-2xl font-bold text-white mb-4 flex items-center justify-between">
-          <span>🏆 Classement en direct</span>
-          <span class="text-xs font-sans text-slate-400 font-normal">Appuie sur Tab pour fermer</span>
-        </h3>
-        <div id="scoreboard-rows" class="space-y-2"></div>
+      <div id="summary-scores-list" class="mt-5 space-y-2 text-left max-h-60 overflow-y-auto"></div>
+
+      <div id="summary-footer-action" class="mt-6">
+        <button
+          id="btn-next-or-menu"
+          type="button"
+          class="btn-game w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 text-slate-950 font-black text-base cursor-pointer"
+        >
+          Continuer
+        </button>
       </div>
     </div>
   </div>
 
-  <!-- ==================== 5. RÉSUMÉ DE MANCHE & PODIUM FINAL ==================== -->
-  <div id="view-round-end" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
-    <div class="glass-panel w-full max-w-xl rounded-3xl p-7 sm:p-8 text-center">
-      <div id="round-end-badge" class="inline-block px-3.5 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold uppercase tracking-wider mb-3">
-        Fin de la manche
-      </div>
-      <h2 id="round-end-title" class="font-game text-3xl sm:text-4xl font-bold text-white mb-2">
-        Résultats du Round
-      </h2>
-      <p id="round-end-desc" class="text-slate-300 text-sm mb-6">Calcul des points...</p>
-
-      <div id="round-end-scores" class="space-y-2.5 text-left mb-7 max-h-[260px] overflow-y-auto"></div>
-
-      <div id="round-end-footer" class="text-sm text-amber-300 font-semibold">
-        Prochaine manche dans 6 secondes...
-      </div>
-      <button id="btn-back-to-menu-final" class="hidden btn-primary w-full py-3.5 rounded-2xl font-game text-lg font-bold text-slate-950 cursor-pointer mt-2">
-        🏠 Retour au Menu Principal
-      </button>
-    </div>
-  </div>
-
-  <!-- Toast / Message Box personnalisé (remplace alert()) -->
-  <div id="toast-box" class="fixed bottom-5 right-5 z-50 pointer-events-none flex flex-col gap-2"></div>
-
-  <!-- ==================== SCRIPT PRINCIPAL (FIREBASE + THREE.JS + LOGIQUE JEU) ==================== -->
+  <!-- ===================================================================== -->
+  <!-- LOGIQUE PRINCIPALE : THREE.JS 3D + WEB AUDIO + FIREBASE FIRESTORE      -->
+  <!-- ===================================================================== -->
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    // -----------------------------------------------------------------------
+    // 1. CHARGEMENT FIABILISÉ DE THREE.JS (ESM avec repli automatique)
+    // -----------------------------------------------------------------------
+    let THREE;
+    try {
+      THREE = await import('https://esm.sh/three@0.160.0');
+    } catch (err1) {
+      console.warn('Repli Three.js vers jsDelivr...', err1);
+      THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/+esm');
+    }
+    window.THREE = THREE;
+
+    // -----------------------------------------------------------------------
+    // 2. IMPORTS FIREBASE FIRESTORE & AUTH
+    // -----------------------------------------------------------------------
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+    import { getAuth, signInAnonymously, signInWithCustomToken } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
     import {
-      getFirestore, doc, setDoc, getDoc, updateDoc, deleteDoc,
-      onSnapshot, collection, getDocs, arrayUnion, increment
-    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+      getFirestore,
+      doc,
+      getDoc,
+      setDoc,
+      updateDoc,
+      deleteDoc,
+      onSnapshot,
+      collection
+    } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
 
-    // -------------------------------------------------------------------------
-    // 1. INITIALISATION FIREBASE & AUTHENTIFICATION (RÈGLES STRICTES)
-    // -------------------------------------------------------------------------
-    const appId = typeof __app_id !== 'undefined' ? __app_id : 'cache-cache-3d-loup';
-    const firebaseConfig = typeof __firebase_config !== 'undefined'
-      ? JSON.parse(__firebase_config)
-      : { apiKey: "demo", authDomain: "demo.firebaseapp.com", projectId: "demo" };
+    // -----------------------------------------------------------------------
+    // 3. SYNTHÉTISEUR AUDIO NATIF (WEB AUDIO API — AUCUN FICHIER EXTERNE)
+    // -----------------------------------------------------------------------
+    let audioCtx = null;
 
-    let app, auth, db;
-    let currentUser = null;
-    let firebaseReady = false;
-
-    async function initFirebase() {
+    function ensureAudio() {
       try {
-        app = initializeApp(firebaseConfig);
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) {
+            audioCtx = new AudioContextClass();
+          }
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+      } catch (e) {
+        // Ignorer si l'audio est bloqué par le navigateur
+      }
+    }
+
+    function playSound(type = 'click') {
+      try {
+        ensureAudio();
+        if (!audioCtx) return;
+
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === 'tick') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(660, now);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+          osc.start(now);
+          osc.stop(now + 0.1);
+        } else if (type === 'run') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(220, now);
+          osc.frequency.exponentialRampToValueAtTime(880, now + 0.35);
+          gain.gain.setValueAtTime(0.14, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+          osc.start(now);
+          osc.stop(now + 0.42);
+        } else if (type === 'power') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(420, now);
+          osc.frequency.exponentialRampToValueAtTime(940, now + 0.22);
+          gain.gain.setValueAtTime(0.12, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+          osc.start(now);
+          osc.stop(now + 0.25);
+        } else if (type === 'pouf') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(900, now);
+          osc.frequency.exponentialRampToValueAtTime(160, now + 0.28);
+          gain.gain.setValueAtTime(0.16, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+          osc.start(now);
+          osc.stop(now + 0.32);
+        } else if (type === 'catch') {
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(320, now);
+          osc.frequency.setValueAtTime(180, now + 0.12);
+          gain.gain.setValueAtTime(0.14, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+          osc.start(now);
+          osc.stop(now + 0.3);
+        } else {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(520, now);
+          gain.gain.setValueAtTime(0.06, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+          osc.start(now);
+          osc.stop(now + 0.07);
+        }
+      } catch (e) {
+        // Sécurité audio
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. CONFIGURATION FIREBASE & ÉTAT GLOBAL DE L'APPLICATION
+    // -----------------------------------------------------------------------
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'loup-villageois-3d-v1';
+    const rawConfig = typeof __firebase_config !== 'undefined' && __firebase_config
+      ? __firebase_config
+      : JSON.stringify({
+          apiKey: 'demo-key',
+          authDomain: 'demo.firebaseapp.com',
+          projectId: 'demo-loup-villageois-3d',
+          storageBucket: 'demo.appspot.com',
+          messagingSenderId: '000000000',
+          appId: '1:000000000:web:demo'
+        });
+    const firebaseConfig = JSON.parse(rawConfig);
+
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let localModeOnly = false;
+
+    const state = {
+      playerId: 'player_' + Math.random().toString(36).slice(2, 10),
+      pseudo: 'Joueur_' + Math.floor(100 + Math.random() * 900),
+      currentRoomId: null,
+      currentRoom: null,
+      roomUnsub: null,
+      roomsListUnsub: null,
+      localRooms: new Map(), // Repli local si Firestore indisponible
+
+      // État local du joueur pendant la partie
+      role: 'villager', // 'wolf' | 'villager'
+      alive: true,
+      score: 0,
+      roundStartScore: 0,
+      powersUsedThisRound: 0,
+      powerCharges: {
+        invis: 1,       // Villageois : 1 utilisation (7s, speed 2)
+        run: 2,         // Villageois : 2 utilisations (speed 2.5)
+        pouf: 2,        // Villageois : 2 utilisations (échange de place avec le loup)
+        omniscience: 2  // Loup : 2 utilisations (direction villageois + speed 1.5 pendant 3s)
+      },
+      activeEffects: {
+        invisUntil: 0,
+        speedBoostUntil: 0,
+        speedMultiplier: 1,
+        omniscienceUntil: 0
+      },
+      lastSyncedAt: 0,
+      lastRoundProcessed: 0
+    };
+
+    // Constantes de gameplay
+    const MAP_HALF_SIZE = 58;
+    const BLINDFOLD_SECONDS = 10;
+    const NORMAL_HUNT_SECONDS = 60; // 1 minute à speed x1
+    const SPRINT_HUNT_SECONDS = 20; // 20 secondes à speed x2 (total 80s de chasse)
+    const TOTAL_HUNT_SECONDS = NORMAL_HUNT_SECONDS + SPRINT_HUNT_SECONDS;
+
+    // -----------------------------------------------------------------------
+    // 5. UTILITAIRES UI & TOASTS
+    // -----------------------------------------------------------------------
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colorClass =
+        type === 'error'
+          ? 'bg-rose-950/95 border-rose-500/50 text-rose-100'
+          : type === 'success'
+          ? 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100'
+          : 'bg-slate-900/95 border-slate-600/60 text-slate-100';
+
+      el.className = `px-4 py-3 rounded-2xl border text-xs sm:text-sm font-semibold shadow-xl transition-all duration-300 ${colorClass}`;
+      el.textContent = message;
+      container.appendChild(el);
+
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(-8px)';
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    function setScreen(screenName) {
+      const menu = document.getElementById('screen-menu');
+      const browse = document.getElementById('screen-browse');
+      const lobby = document.getElementById('screen-lobby');
+      const hud = document.getElementById('hud-game');
+      const crosshair = document.getElementById('crosshair');
+
+      menu.classList.add('hidden');
+      menu.classList.remove('flex');
+
+      browse.classList.add('hidden');
+      browse.classList.remove('flex');
+
+      lobby.classList.add('hidden');
+      lobby.classList.remove('flex');
+
+      hud.classList.add('hidden');
+      crosshair.classList.add('hidden');
+
+      if (screenName === 'menu') {
+        menu.classList.remove('hidden');
+        menu.classList.add('flex');
+        if (document.pointerLockElement) document.exitPointerLock();
+      } else if (screenName === 'browse') {
+        browse.classList.remove('hidden');
+        browse.classList.add('flex');
+        if (document.pointerLockElement) document.exitPointerLock();
+      } else if (screenName === 'lobby') {
+        lobby.classList.remove('hidden');
+        lobby.classList.add('flex');
+        if (document.pointerLockElement) document.exitPointerLock();
+      } else if (screenName === 'game') {
+        hud.classList.remove('hidden');
+        crosshair.classList.remove('hidden');
+      }
+    }
+
+    function showBanner(title, subtitle = '', durationMs = 2400) {
+      const banner = document.getElementById('hud-banner');
+      document.getElementById('hud-banner-title').textContent = title;
+      document.getElementById('hud-banner-sub').textContent = subtitle;
+      banner.classList.remove('hidden');
+      clearTimeout(showBanner._timer);
+      showBanner._timer = setTimeout(() => {
+        banner.classList.add('hidden');
+      }, durationMs);
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. INITIALISATION FIREBASE (AUTH + FIRESTORE)
+    // -----------------------------------------------------------------------
+    async function initFirebase() {
+      const badge = document.getElementById('conn-badge');
+      try {
+        const app = initializeApp(firebaseConfig);
         auth = getAuth(app);
         db = getFirestore(app);
 
@@ -396,1583 +722,1793 @@
         } else {
           await signInAnonymously(auth);
         }
-        currentUser = auth.currentUser;
-        firebaseReady = true;
 
-        const badge = document.getElementById('auth-status-badge');
-        badge.innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span><span class="text-emerald-300 font-medium">Connecté au serveur multijoueur</span>`;
+        currentUser = auth.currentUser;
+        if (currentUser?.uid) {
+          state.playerId = currentUser.uid;
+        }
+
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span> Multijoueur en ligne`;
+        badge.className = 'inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-400/30';
       } catch (err) {
-        console.error("Erreur Firebase:", err);
-        const badge = document.getElementById('auth-status-badge');
-        badge.innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span><span class="text-rose-300">Erreur de connexion serveur</span>`;
+        console.warn('Firestore en mode local autonome :', err);
+        localModeOnly = true;
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span> Mode local / Bots`;
+        badge.className = 'inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-400/30';
       }
     }
 
-    // Référence collection publique des salles : /artifacts/{appId}/public/data/rooms
-    function getRoomsCollection() {
+    function getRoomsCollectionRef() {
       return collection(db, 'artifacts', appId, 'public', 'data', 'rooms');
     }
-    function getRoomDoc(roomId) {
+
+    function getRoomDocRef(roomId) {
       return doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
     }
 
-    // -------------------------------------------------------------------------
-    // 2. AUDIO SYNTHÉTIQUE (TONE.JS - SANS URL EXTERNE)
-    // -------------------------------------------------------------------------
-    let audioInitialized = false;
-    let synth = null;
-
-    async function ensureAudio() {
-      if (audioInitialized) return;
-      try {
-        await Tone.start();
-        synth = new Tone.PolySynth(Tone.Synth).toDestination();
-        synth.volume.value = -10;
-        audioInitialized = true;
-      } catch (e) { /* Ignore si bloqué */ }
+    // -----------------------------------------------------------------------
+    // 7. GESTION DES SALONS (CRÉATION, LISTE, ATTENTE, BOTS)
+    // -----------------------------------------------------------------------
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 6; i++) {
+        code += chars[Math.floor(Math.random() * chars.length)];
+      }
+      return code;
     }
 
-    function playSound(type) {
-      if (!audioInitialized || !synth) return;
-      const now = Tone.now();
-      try {
-        if (type === 'tick') synth.triggerAttackRelease("C5", "32n", now);
-        else if (type === 'run') synth.triggerAttackRelease(["C4", "G4", "C5"], "8n", now);
-        else if (type === 'sprint') synth.triggerAttackRelease(["A3", "E4", "A4"], "4n", now);
-        else if (type === 'catch') synth.triggerAttackRelease(["G4", "B4", "D5"], "16n", now);
-        else if (type === 'power') synth.triggerAttackRelease(["E5", "B5"], "16n", now);
-        else if (type === 'pouf') synth.triggerAttackRelease(["C5", "F#5", "C6"], "8n", now);
-      } catch (e) {}
+    async function writeRoom(roomData) {
+      state.currentRoom = roomData;
+      state.localRooms.set(roomData.id, roomData);
+      renderRoomsList();
+      if (state.currentRoomId === roomData.id) {
+        onRoomSnapshotData(roomData);
+      }
+
+      if (!localModeOnly && db && currentUser) {
+        try {
+          await setDoc(getRoomDocRef(roomData.id), roomData);
+        } catch (e) {
+          console.error('Erreur écriture salle Firestore:', e);
+        }
+      }
     }
 
-    // -------------------------------------------------------------------------
-    // 3. UTILITAIRES UI & NOTIFICATIONS
-    // -------------------------------------------------------------------------
-    function showToast(msg, color = 'amber') {
-      const box = document.getElementById('toast-box');
-      const el = document.createElement('div');
-      const borderClass = color === 'red' ? 'border-rose-500/60 text-rose-200'
-        : color === 'green' ? 'border-emerald-500/60 text-emerald-200'
-        : 'border-amber-500/60 text-amber-200';
-      el.className = `glass-panel px-4 py-3 rounded-2xl text-sm font-semibold border ${borderClass} shadow-lg transition-all duration-300`;
-      el.textContent = msg;
-      box.appendChild(el);
-      setTimeout(() => {
-        el.style.opacity = '0';
-        el.style.transform = 'translateY(10px)';
-        setTimeout(() => el.remove(), 300);
-      }, 3200);
+    async function patchRoom(roomId, partial) {
+      const base = state.localRooms.get(roomId) || state.currentRoom;
+      if (!base) return;
+      const updated = { ...base, ...partial };
+      state.localRooms.set(roomId, updated);
+      if (state.currentRoomId === roomId) {
+        state.currentRoom = updated;
+        onRoomSnapshotData(updated);
+      }
+
+      if (!localModeOnly && db && currentUser) {
+        try {
+          await updateDoc(getRoomDocRef(roomId), partial);
+        } catch (e) {
+          console.error('Erreur mise à jour salle Firestore:', e);
+        }
+      }
     }
 
-    function switchView(viewId) {
-      ['view-menu', 'view-join', 'view-lobby', 'view-hud', 'view-round-end'].forEach(id => {
-        document.getElementById(id).classList.add('hidden');
+    async function createRoom() {
+      playSound('click');
+      const pseudoInput = document.getElementById('input-pseudo').value.trim();
+      if (pseudoInput) state.pseudo = pseudoInput;
+
+      const roomCode = generateRoomCode();
+      const roomId = `room_${roomCode}`;
+      const now = Date.now();
+
+      const newRoom = {
+        id: roomId,
+        code: roomCode,
+        name: `Partie de ${state.pseudo}`,
+        hostId: state.playerId,
+        status: 'waiting', // 'waiting' | 'playing' | 'finished'
+        createdAt: now,
+        settings: {
+          maxRounds: 3,
+          perksEnabled: true
+        },
+        roundState: {
+          currentRound: 0,
+          phase: 'none', // 'none' | 'wolf_blind' | 'hunting' | 'round_end' | 'match_end'
+          phaseStartAt: 0,
+          wolfId: null,
+          roundSummary: null
+        },
+        players: {
+          [state.playerId]: {
+            id: state.playerId,
+            pseudo: state.pseudo,
+            isBot: false,
+            ready: true,
+            role: 'villager',
+            alive: true,
+            invisible: false,
+            score: 0,
+            pos: { x: 0, y: 1.7, z: 18 },
+            rotY: 0,
+            lastActionText: ''
+          }
+        }
+      };
+
+      state.currentRoomId = roomId;
+      await writeRoom(newRoom);
+      subscribeToRoom(roomId);
+      setScreen('lobby');
+      showToast(`Salle ${roomCode} créée !`, 'success');
+    }
+
+    function subscribeToAllRooms() {
+      if (state.roomsListUnsub) {
+        state.roomsListUnsub();
+        state.roomsListUnsub = null;
+      }
+
+      renderRoomsList();
+
+      if (!localModeOnly && db && currentUser) {
+        try {
+          state.roomsListUnsub = onSnapshot(
+            getRoomsCollectionRef(),
+            (snap) => {
+              state.localRooms.clear();
+              snap.forEach((docSnap) => {
+                const data = docSnap.data();
+                if (data && data.id) {
+                  state.localRooms.set(data.id, data);
+                }
+              });
+              renderRoomsList();
+            },
+            (err) => {
+              console.warn('Erreur écoute salles:', err);
+              renderRoomsList();
+            }
+          );
+        } catch (e) {
+          renderRoomsList();
+        }
+      }
+    }
+
+    function renderRoomsList() {
+      const listEl = document.getElementById('rooms-list');
+      if (!listEl) return;
+
+      const rooms = Array.from(state.localRooms.values())
+        .filter((r) => r && r.players && Object.keys(r.players).length > 0)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+      if (rooms.length === 0) {
+        listEl.innerHTML = `
+          <div class="text-center py-10 px-4 rounded-2xl bg-slate-900/60 border border-slate-800">
+            <div class="text-2xl mb-2">🏕️</div>
+            <div class="font-bold text-slate-200">Aucune partie active pour l'instant</div>
+            <div class="text-xs text-slate-400 mt-1">Clique sur « Créer une partie » pour ouvrir ta propre salle !</div>
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = rooms
+        .map((room) => {
+          const playerList = Object.values(room.players || {});
+          const statusText =
+            room.status === 'waiting'
+              ? 'En attente'
+              : room.status === 'playing'
+              ? 'En cours'
+              : 'Terminée';
+          const statusColor =
+            room.status === 'waiting'
+              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30'
+              : room.status === 'playing'
+              ? 'bg-amber-500/20 text-amber-300 border-amber-400/30'
+              : 'bg-slate-700/50 text-slate-300 border-slate-600';
+
+          const perksLabel = room.settings?.perksEnabled !== false ? 'Atouts : Oui' : 'Atouts : Non';
+          const roundsLabel = `${room.settings?.maxRounds || 3} Rounds`;
+          const canJoin = room.status === 'waiting' && playerList.length < 8;
+
+          return `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-slate-900/80 border border-slate-800 hover:border-slate-600 transition">
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-extrabold text-white text-base">${escapeHtml(room.name || 'Salon')}</span>
+                  <span class="px-2 py-0.5 rounded bg-slate-800 text-amber-300 font-mono text-xs font-bold">#${escapeHtml(room.code || '')}</span>
+                  <span class="px-2.5 py-0.5 rounded-full border text-xs font-bold ${statusColor}">${statusText}</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-3 text-xs text-slate-400 mt-2">
+                  <span>👥 ${playerList.length}/8 joueurs</span>
+                  <span>🔄 ${roundsLabel}</span>
+                  <span>✨ ${perksLabel}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-join-room="${escapeHtml(room.id)}"
+                ${canJoin ? '' : 'disabled'}
+                class="btn-game px-5 py-2.5 rounded-xl font-extrabold text-sm cursor-pointer ${
+                  canJoin
+                    ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                    : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                }"
+              >
+                ${canJoin ? 'Rejoindre' : room.status === 'playing' ? 'En jeu' : 'Complet'}
+              </button>
+            </div>
+          `;
+        })
+        .join('');
+
+      listEl.querySelectorAll('[data-join-room]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const roomId = btn.getAttribute('data-join-room');
+          joinRoom(roomId);
+        });
       });
-      if (viewId) document.getElementById(viewId).classList.remove('hidden');
     }
 
-    function getPseudo() {
-      const val = document.getElementById('player-pseudo').value.trim();
-      return val || `Joueur_${Math.floor(100 + Math.random() * 899)}`;
+    async function joinRoom(roomId) {
+      playSound('click');
+      const pseudoInput = document.getElementById('input-pseudo').value.trim();
+      if (pseudoInput) state.pseudo = pseudoInput;
+
+      let room = state.localRooms.get(roomId);
+      if (!room && !localModeOnly && db && currentUser) {
+        const snap = await getDoc(getRoomDocRef(roomId));
+        if (snap.exists()) room = snap.data();
+      }
+
+      if (!room) {
+        showToast('Cette partie est introuvable.', 'error');
+        return;
+      }
+      if (room.status !== 'waiting') {
+        showToast('Cette partie a déjà commencé.', 'error');
+        return;
+      }
+
+      const players = { ...(room.players || {}) };
+      if (Object.keys(players).length >= 8) {
+        showToast('Le salon est complet.', 'error');
+        return;
+      }
+
+      players[state.playerId] = {
+        id: state.playerId,
+        pseudo: state.pseudo,
+        isBot: false,
+        ready: true,
+        role: 'villager',
+        alive: true,
+        invisible: false,
+        score: 0,
+        pos: { x: 2, y: 1.7, z: 18 },
+        rotY: 0,
+        lastActionText: ''
+      };
+
+      state.currentRoomId = room.id;
+      await patchRoom(room.id, { players });
+      subscribeToRoom(room.id);
+      setScreen('lobby');
+      showToast(`Tu as rejoint ${room.code} !`, 'success');
     }
 
-    // -------------------------------------------------------------------------
-    // 4. MOTEUR 3D THREE.JS (CARTE EXTÉRIEURE, LAC, MAISON, COLLISIONS, AVATARS)
-    // -------------------------------------------------------------------------
-    let scene, camera, renderer;
-    const colliders = []; // Boîtes englobantes { minX, maxX, minZ, maxZ, maxY }
-    const remoteAvatars = {}; // uid -> { group, labelSprite, isWolf, isInvisible }
-    let lakeMesh = null;
+    async function addBotToLobby() {
+      playSound('click');
+      const room = state.currentRoom;
+      if (!room || room.status !== 'waiting') return;
 
-    function init3D() {
-      const canvas = document.getElementById('game-canvas');
-      scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x7dd3fc);
-      scene.fog = new THREE.FogExp2(0x93c5fd, 0.0085);
+      const players = { ...(room.players || {}) };
+      const botCount = Object.values(players).filter((p) => p.isBot).length + 1;
+      const botId = `bot_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+      const botNames = ['Barnabé', 'Clémentine', 'Gaston', 'Rosalie', ' Nestor', 'Margaux', 'Gustave'];
+      const name = `Bot_${botNames[(botCount - 1) % botNames.length]}`;
 
-      camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.2, 350);
-      camera.rotation.order = 'YXZ';
-      camera.position.set(0, 12, 35);
+      players[botId] = {
+        id: botId,
+        pseudo: name,
+        isBot: true,
+        ready: true,
+        role: 'villager',
+        alive: true,
+        invisible: false,
+        score: 0,
+        pos: {
+          x: (Math.random() - 0.5) * 30,
+          y: 1.7,
+          z: 10 + Math.random() * 15
+        },
+        rotY: Math.random() * Math.PI * 2,
+        lastActionText: ''
+      };
 
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      await patchRoom(room.id, { players });
+      showToast(`${name} a rejoint le salon.`, 'info');
+    }
 
-      // Lumières (Soleil + Hémisphère)
-      const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x3f6212, 0.75);
-      scene.add(hemiLight);
+    async function updateLobbySettings(partialSettings) {
+      const room = state.currentRoom;
+      if (!room || room.hostId !== state.playerId) return;
+      const merged = {
+        maxRounds: room.settings?.maxRounds || 3,
+        perksEnabled: room.settings?.perksEnabled !== false,
+        ...partialSettings
+      };
+      await patchRoom(room.id, { settings: merged });
+    }
 
-      const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
-      dirLight.position.set(55, 85, 45);
-      dirLight.castShadow = true;
-      dirLight.shadow.mapSize.width = 2048;
-      dirLight.shadow.mapSize.height = 2048;
-      dirLight.shadow.camera.near = 10;
-      dirLight.shadow.camera.far = 220;
-      const d = 85;
-      dirLight.shadow.camera.left = -d;
-      dirLight.shadow.camera.right = d;
-      dirLight.shadow.camera.top = d;
-      dirLight.shadow.camera.bottom = -d;
-      scene.add(dirLight);
+    async function leaveCurrentRoom() {
+      playSound('click');
+      const room = state.currentRoom;
+      if (state.roomUnsub) {
+        state.roomUnsub();
+        state.roomUnsub = null;
+      }
 
-      buildMapEnvironment();
+      if (room && room.id) {
+        const players = { ...(room.players || {}) };
+        delete players[state.playerId];
 
-      window.addEventListener('resize', () => {
-        camera.aspect = window.innerWidth / window.innerHeight;
-        camera.updateProjectionMatrix();
-        renderer.setSize(window.innerWidth, window.innerHeight);
+        const remainingHumansOrBots = Object.values(players);
+        if (remainingHumansOrBots.length === 0 || room.hostId === state.playerId) {
+          state.localRooms.delete(room.id);
+          if (!localModeOnly && db && currentUser) {
+            try {
+              await deleteDoc(getRoomDocRef(room.id));
+            } catch (e) {}
+          }
+        } else {
+          await patchRoom(room.id, { players });
+        }
+      }
+
+      state.currentRoomId = null;
+      state.currentRoom = null;
+      document.getElementById('wolf-blindfold').classList.add('hidden');
+      document.getElementById('wolf-blindfold').classList.remove('flex');
+      document.getElementById('round-summary-modal').classList.add('hidden');
+      document.getElementById('round-summary-modal').classList.remove('flex');
+      setScreen('menu');
+    }
+
+    function subscribeToRoom(roomId) {
+      if (state.roomUnsub) {
+        state.roomUnsub();
+        state.roomUnsub = null;
+      }
+
+      if (state.localRooms.has(roomId)) {
+        onRoomSnapshotData(state.localRooms.get(roomId));
+      }
+
+      if (!localModeOnly && db && currentUser) {
+        try {
+          state.roomUnsub = onSnapshot(
+            getRoomDocRef(roomId),
+            (snap) => {
+              if (!snap.exists()) {
+                state.currentRoom = null;
+                state.currentRoomId = null;
+                setScreen('menu');
+                showToast('Le salon a été fermé par l’hôte.', 'info');
+                return;
+              }
+              const data = snap.data();
+              state.localRooms.set(roomId, data);
+              onRoomSnapshotData(data);
+            },
+            (err) => {
+              console.warn('Erreur écoute salon:', err);
+            }
+          );
+        } catch (e) {}
+      }
+    }
+
+    function renderLobbyUI(room) {
+      document.getElementById('lobby-room-code').textContent = room.code || '------';
+      document.getElementById('lobby-room-name').textContent = room.name || 'Salon de jeu';
+
+      const statusBadge = document.getElementById('lobby-status-badge');
+      statusBadge.textContent = room.status === 'waiting' ? 'En attente de joueurs' : 'Partie lancée';
+
+      const players = Object.values(room.players || {});
+      document.getElementById('lobby-player-count').textContent = String(players.length);
+
+      const listEl = document.getElementById('lobby-players-list');
+      listEl.innerHTML = players
+        .map((p) => {
+          const isHost = p.id === room.hostId;
+          return `
+            <div class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-950/75 border border-slate-800">
+              <div class="flex items-center gap-2.5">
+                <span class="w-2.5 h-2.5 rounded-full ${p.isBot ? 'bg-indigo-400' : 'bg-emerald-400'}"></span>
+                <span class="font-bold text-sm text-white">${escapeHtml(p.pseudo)}</span>
+                ${p.isBot ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded bg-indigo-500/20 text-indigo-300">BOT</span>' : ''}
+                ${isHost ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded bg-amber-500/20 text-amber-300">HÔTE</span>' : ''}
+              </div>
+              <span class="text-xs font-semibold text-slate-400">${p.score || 0} pts</span>
+            </div>
+          `;
+        })
+        .join('');
+
+      const isHost = room.hostId === state.playerId;
+      const roundsSelect = document.getElementById('setting-rounds');
+      roundsSelect.value = String(room.settings?.maxRounds || 3);
+      roundsSelect.disabled = !isHost;
+
+      const perksYesBtn = document.getElementById('setting-perks-yes');
+      const perksNoBtn = document.getElementById('setting-perks-no');
+      const perksEnabled = room.settings?.perksEnabled !== false;
+
+      perksYesBtn.disabled = !isHost;
+      perksNoBtn.disabled = !isHost;
+
+      if (perksEnabled) {
+        perksYesBtn.className = 'py-2.5 px-3 rounded-xl font-bold text-sm border transition cursor-pointer bg-emerald-500/20 text-emerald-300 border-emerald-400';
+        perksNoBtn.className = 'py-2.5 px-3 rounded-xl font-bold text-sm border transition cursor-pointer bg-slate-950 text-slate-400 border-slate-700';
+      } else {
+        perksNoBtn.className = 'py-2.5 px-3 rounded-xl font-bold text-sm border transition cursor-pointer bg-rose-500/20 text-rose-300 border-rose-400';
+        perksYesBtn.className = 'py-2.5 px-3 rounded-xl font-bold text-sm border transition cursor-pointer bg-slate-950 text-slate-400 border-slate-700';
+      }
+
+      const startBtn = document.getElementById('btn-start-match');
+      const minHint = document.getElementById('lobby-min-hint');
+      const enoughPlayers = players.length >= 2;
+
+      if (!enoughPlayers) {
+        minHint.textContent = '⚠️ Minimum 2 joueurs requis pour lancer la partie (tu peux aussi ajouter un Bot pour tester).';
+        minHint.className = 'mt-3 text-xs text-amber-300/90 font-medium';
+      } else {
+        minHint.textContent = '✓ Nombre de joueurs suffisant ! Prêt à lancer la partie.';
+        minHint.className = 'mt-3 text-xs text-emerald-300/90 font-medium';
+      }
+
+      startBtn.disabled = !(isHost && enoughPlayers);
+      startBtn.textContent = isHost
+        ? enoughPlayers
+          ? 'Lancer la partie'
+          : 'Attente d’un 2e joueur...'
+        : 'En attente du lancement par l’hôte...';
+    }
+
+    // -----------------------------------------------------------------------
+    // 8. DÉMARRAGE DES ROUNDS & RÈGLES DE SCORE (LOUP / VILLAGEOIS)
+    // -----------------------------------------------------------------------
+    async function startMatch() {
+      const room = state.currentRoom;
+      if (!room || room.hostId !== state.playerId) return;
+
+      const playerIds = Object.keys(room.players || {});
+      if (playerIds.length < 2) {
+        showToast('Il faut au moins 2 joueurs pour lancer la partie.', 'error');
+        return;
+      }
+
+      playSound('run');
+      await startRound(1);
+    }
+
+    async function startRound(roundNumber) {
+      const room = state.currentRoom;
+      if (!room) return;
+
+      const playerIds = Object.keys(room.players || {});
+      if (playerIds.length < 2) return;
+
+      // Choix aléatoire d'un loup (évite si possible de répéter le même loup deux rounds d'affilée)
+      const previousWolf = room.roundState?.wolfId;
+      const candidates = playerIds.length > 1 ? playerIds.filter((id) => id !== previousWolf) : playerIds;
+      const wolfId = candidates[Math.floor(Math.random() * candidates.length)];
+
+      const updatedPlayers = {};
+      playerIds.forEach((id, idx) => {
+        const prev = room.players[id];
+        const isWolf = id === wolfId;
+        const angle = (idx / playerIds.length) * Math.PI * 2;
+        const spawnRadius = isWolf ? 4 : 26;
+
+        updatedPlayers[id] = {
+          ...prev,
+          role: isWolf ? 'wolf' : 'villager',
+          alive: true,
+          invisible: false,
+          pos: {
+            x: Math.cos(angle) * spawnRadius,
+            y: 1.7,
+            z: Math.sin(angle) * spawnRadius
+          },
+          rotY: 0,
+          lastActionText: ''
+        };
+      });
+
+      const now = Date.now();
+      await patchRoom(room.id, {
+        status: 'playing',
+        players: updatedPlayers,
+        roundState: {
+          currentRound: roundNumber,
+          phase: 'wolf_blind',
+          phaseStartAt: now,
+          wolfId,
+          roundSummary: null
+        }
       });
     }
 
-    function addBoxCollider(x, z, w, d, h = 4) {
-      colliders.push({
-        minX: x - w / 2,
-        maxX: x + w / 2,
-        minZ: z - d / 2,
-        maxZ: z + d / 2,
-        maxY: h
+    function applyLocalRoundSetup(room) {
+      const rState = room.roundState;
+      if (!rState || !rState.currentRound) return;
+
+      if (state.lastRoundProcessed !== rState.currentRound) {
+        state.lastRoundProcessed = rState.currentRound;
+        const me = room.players?.[state.playerId];
+        state.role = me?.role || 'villager';
+        state.alive = me?.alive !== false;
+        state.score = me?.score || 0;
+        state.roundStartScore = state.score;
+        state.powersUsedThisRound = 0;
+
+        state.powerCharges = {
+          invis: 1,
+          run: 2,
+          pouf: 2,
+          omniscience: 2
+        };
+        state.activeEffects = {
+          invisUntil: 0,
+          speedBoostUntil: 0,
+          speedMultiplier: 1,
+          omniscienceUntil: 0
+        };
+
+        // Placer la caméra 3D à la position de départ
+        if (me?.pos && camera) {
+          camera.position.set(me.pos.x, me.pos.y || 1.7, me.pos.z);
+          yaw = me.rotY || 0;
+          pitch = 0;
+          velY = 0;
+        }
+
+        // Fermer le modal de fin de round si ouvert
+        document.getElementById('round-summary-modal').classList.add('hidden');
+        document.getElementById('round-summary-modal').classList.remove('flex');
+
+        setScreen('game');
+        renderPowersHUD();
+      }
+    }
+
+    async function concludeRound(room, reasonText) {
+      if (!room || room.hostId !== state.playerId) return;
+      if (room.roundState?.phase === 'round_end' || room.roundState?.phase === 'match_end') return;
+
+      const updatedPlayers = { ...(room.players || {}) };
+      const wolfId = room.roundState?.wolfId;
+
+      // Chaque villageois encore vivant gagne 20 points (-2 points par pouvoir utilisé durant la manche)
+      Object.values(updatedPlayers).forEach((p) => {
+        if (p.role === 'villager' && p.alive) {
+          const used = p.powersUsedThisRound || 0;
+          const gain = Math.max(0, 20 - used * 2);
+          updatedPlayers[p.id] = {
+            ...p,
+            score: (p.score || 0) + gain
+          };
+        }
+      });
+
+      const currentRound = room.roundState?.currentRound || 1;
+      const maxRounds = room.settings?.maxRounds || 3;
+      const isLastRound = currentRound >= maxRounds;
+
+      await patchRoom(room.id, {
+        status: isLastRound ? 'finished' : 'playing',
+        players: updatedPlayers,
+        roundState: {
+          ...room.roundState,
+          phase: isLastRound ? 'match_end' : 'round_end',
+          roundSummary: {
+            round: currentRound,
+            maxRounds,
+            reason: reasonText,
+            wolfName: updatedPlayers[wolfId]?.pseudo || 'Le Loup',
+            isMatchEnd: isLastRound
+          }
+        }
       });
     }
 
-    function buildMapEnvironment() {
-      // 1. Sol herbeux principal (160 x 160)
-      const groundGeo = new THREE.PlaneGeometry(170, 170, 32, 32);
+    function renderRoundSummary(room) {
+      const modal = document.getElementById('round-summary-modal');
+      const rState = room.roundState;
+      if (!rState || (rState.phase !== 'round_end' && rState.phase !== 'match_end')) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        return;
+      }
+
+      if (document.pointerLockElement) {
+        document.exitPointerLock();
+      }
+
+      const summary = rState.roundSummary || {};
+      const isMatchEnd = rState.phase === 'match_end';
+      const isHost = room.hostId === state.playerId;
+
+      document.getElementById('summary-tag').textContent = isMatchEnd
+        ? `Fin de la partie (${summary.round || 1}/${summary.maxRounds || 3})`
+        : `Fin du Round ${summary.round || 1} / ${summary.maxRounds || 3}`;
+      document.getElementById('summary-title').textContent = isMatchEnd
+        ? '🏆 Classement Final'
+        : 'Résultats de la manche';
+      document.getElementById('summary-desc').textContent = summary.reason || 'La manche est terminée.';
+
+      const sorted = Object.values(room.players || {}).sort((a, b) => (b.score || 0) - (a.score || 0));
+      document.getElementById('summary-scores-list').innerHTML = sorted
+        .map((p, idx) => `
+          <div class="flex items-center justify-between px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
+            <div class="flex items-center gap-2.5">
+              <span class="text-xs font-black text-amber-400">#${idx + 1}</span>
+              <span class="font-bold text-sm text-white">${escapeHtml(p.pseudo)}</span>
+              <span class="text-xs text-slate-400">${p.role === 'wolf' ? '🐺 Loup' : '🏡 Villageois'}</span>
+            </div>
+            <span class="font-black text-sm text-emerald-300">${p.score || 0} pts</span>
+          </div>
+        `)
+        .join('');
+
+      const actionBtn = document.getElementById('btn-next-or-menu');
+      if (isMatchEnd) {
+        actionBtn.textContent = 'Retourner au menu principal';
+        actionBtn.onclick = () => {
+          leaveCurrentRoom();
+        };
+      } else if (isHost) {
+        actionBtn.disabled = false;
+        actionBtn.textContent = `Lancer le Round ${(summary.round || 1) + 1}`;
+        actionBtn.onclick = () => {
+          startRound((summary.round || 1) + 1);
+        };
+      } else {
+        actionBtn.disabled = true;
+        actionBtn.textContent = 'En attente du round suivant par l’hôte...';
+      }
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    // -----------------------------------------------------------------------
+    // 9. POUVOIRS (VILLAGEOIS & LOUP)
+    // -----------------------------------------------------------------------
+    function renderPowersHUD() {
+      const container = document.getElementById('hud-powers');
+      if (!container) return;
+
+      const perksEnabled = state.currentRoom?.settings?.perksEnabled !== false;
+      if (!perksEnabled) {
+        container.innerHTML = `
+          <div class="glass-panel px-4 py-2.5 rounded-2xl text-xs font-semibold text-slate-400">
+            Atouts désactivés pour cette partie
+          </div>
+        `;
+        return;
+      }
+
+      if (!state.alive && state.role === 'villager') {
+        container.innerHTML = `
+          <div class="glass-panel px-4 py-2.5 rounded-2xl text-xs font-bold text-rose-300">
+            👻 Tu as été trouvé — Mode spectateur actif
+          </div>
+        `;
+        return;
+      }
+
+      if (state.role === 'wolf') {
+        const charges = state.powerCharges.omniscience;
+        container.innerHTML = `
+          <button
+            type="button"
+            data-power="omniscience"
+            ${charges > 0 ? '' : 'disabled'}
+            class="btn-game glass-panel px-4 py-3 rounded-2xl border border-amber-400/40 text-left cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+          >
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-xs font-black uppercase text-amber-300">[1] Omniscience</span>
+              <span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 text-xs font-black">${charges}x</span>
+            </div>
+            <div class="text-[11px] text-slate-300 mt-0.5">Direction villageois + Speed ×1.5 (3s)</div>
+          </button>
+        `;
+      } else {
+        container.innerHTML = `
+          <button
+            type="button"
+            data-power="invis"
+            ${state.powerCharges.invis > 0 ? '' : 'disabled'}
+            class="btn-game glass-panel px-3.5 py-2.5 rounded-2xl border border-sky-400/40 text-left cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-black uppercase text-sky-300">[1] Invisibilité</span>
+              <span class="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 text-xs font-black">${state.powerCharges.invis}x</span>
+            </div>
+            <div class="text-[11px] text-slate-300 mt-0.5">7s invisible + Speed ×2</div>
+          </button>
+
+          <button
+            type="button"
+            data-power="run"
+            ${state.powerCharges.run > 0 ? '' : 'disabled'}
+            class="btn-game glass-panel px-3.5 py-2.5 rounded-2xl border border-emerald-400/40 text-left cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-black uppercase text-emerald-300">[2] Run !</span>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 text-xs font-black">${state.powerCharges.run}x</span>
+            </div>
+            <div class="text-[11px] text-slate-300 mt-0.5">Sprint Speed ×2.5 (4s)</div>
+          </button>
+
+          <button
+            type="button"
+            data-power="pouf"
+            ${state.powerCharges.pouf > 0 ? '' : 'disabled'}
+            class="btn-game glass-panel px-3.5 py-2.5 rounded-2xl border border-purple-400/40 text-left cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-black uppercase text-purple-300">[3] Pouf !</span>
+              <span class="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-200 text-xs font-black">${state.powerCharges.pouf}x</span>
+            </div>
+            <div class="text-[11px] text-slate-300 mt-0.5">Échange de place avec le Loup</div>
+          </button>
+        `;
+      }
+
+      container.querySelectorAll('[data-power]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activatePower(btn.getAttribute('data-power'));
+        });
+      });
+    }
+
+    async function activatePower(powerKey) {
+      const room = state.currentRoom;
+      if (!room || room.roundState?.phase !== 'hunting') return;
+      if (room.settings?.perksEnabled === false) return;
+      if (state.role === 'villager' && !state.alive) return;
+
+      const now = Date.now();
+
+      if (state.role === 'wolf' && powerKey === 'omniscience') {
+        if (state.powerCharges.omniscience <= 0) return;
+        state.powerCharges.omniscience -= 1;
+        state.powersUsedThisRound += 1;
+        state.activeEffects.omniscienceUntil = now + 3000;
+        state.activeEffects.speedBoostUntil = now + 3000;
+        state.activeEffects.speedMultiplier = Math.max(state.activeEffects.speedMultiplier, 1.5);
+
+        playSound('power');
+        showBanner('🧭 OMNISCIENCE ACTIVÉE !', 'Direction des villageois révélée + Speed ×1.5 pendant 3s', 2500);
+        renderPowersHUD();
+        await syncPlayerStateToRoom(true);
+        return;
+      }
+
+      if (state.role === 'villager') {
+        if (powerKey === 'invis') {
+          if (state.powerCharges.invis <= 0) return;
+          state.powerCharges.invis -= 1;
+          state.powersUsedThisRound += 1;
+          state.activeEffects.invisUntil = now + 7000;
+          state.activeEffects.speedBoostUntil = now + 7000;
+          state.activeEffects.speedMultiplier = Math.max(state.activeEffects.speedMultiplier, 2.0);
+
+          playSound('power');
+          showBanner('👻 INVISIBILITÉ !', 'Invisible pendant 7s + Speed ×2', 2200);
+          renderPowersHUD();
+          await syncPlayerStateToRoom(true);
+          return;
+        }
+
+        if (powerKey === 'run') {
+          if (state.powerCharges.run <= 0) return;
+          state.powerCharges.run -= 1;
+          state.powersUsedThisRound += 1;
+          state.activeEffects.speedBoostUntil = now + 4000;
+          state.activeEffects.speedMultiplier = Math.max(state.activeEffects.speedMultiplier, 2.5);
+
+          playSound('power');
+          showBanner('⚡ RUN !', 'Vitesse boostée à Speed ×2.5 pendant 4s !', 2000);
+          renderPowersHUD();
+          await syncPlayerStateToRoom(true);
+          return;
+        }
+
+        if (powerKey === 'pouf') {
+          if (state.powerCharges.pouf <= 0) return;
+          const wolfId = room.roundState?.wolfId;
+          const wolfPlayer = room.players?.[wolfId];
+          if (!wolfPlayer || !wolfPlayer.pos) return;
+
+          state.powerCharges.pouf -= 1;
+          state.powersUsedThisRound += 1;
+
+          const myOldPos = {
+            x: camera.position.x,
+            y: camera.position.y,
+            z: camera.position.z
+          };
+          const wolfOldPos = {
+            x: wolfPlayer.pos.x,
+            y: wolfPlayer.pos.y || 1.7,
+            z: wolfPlayer.pos.z
+          };
+
+          // Téléportation locale du villageois vers la position du loup
+          camera.position.set(wolfOldPos.x, wolfOldPos.y, wolfOldPos.z);
+
+          const players = { ...(room.players || {}) };
+          if (players[state.playerId]) {
+            players[state.playerId] = {
+              ...players[state.playerId],
+              pos: wolfOldPos,
+              powersUsedThisRound: state.powersUsedThisRound
+            };
+          }
+          if (players[wolfId]) {
+            players[wolfId] = {
+              ...players[wolfId],
+              pos: myOldPos,
+              lastActionText: 'POUF ! Échange de place !'
+            };
+          }
+
+          playSound('pouf');
+          showBanner('💨 POUF !', 'Tu as échangé ta place avec le Loup !', 2200);
+          renderPowersHUD();
+          await patchRoom(room.id, { players });
+        }
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 10. SYNCHRONISATION TEMPS RÉEL & LOGIQUE DE CHASSE / BOTS
+    // -----------------------------------------------------------------------
+    async function syncPlayerStateToRoom(force = false) {
+      const room = state.currentRoom;
+      if (!room || room.status !== 'playing') return;
+
+      const now = Date.now();
+      if (!force && now - state.lastSyncedAt < 85) return;
+      state.lastSyncedAt = now;
+
+      const isInvis = now < state.activeEffects.invisUntil;
+      const players = { ...(room.players || {}) };
+      const me = players[state.playerId];
+      if (!me) return;
+
+      players[state.playerId] = {
+        ...me,
+        role: state.role,
+        alive: state.alive,
+        invisible: isInvis,
+        score: state.score,
+        powersUsedThisRound: state.powersUsedThisRound,
+        pos: {
+          x: Number(camera.position.x.toFixed(2)),
+          y: Number(camera.position.y.toFixed(2)),
+          z: Number(camera.position.z.toFixed(2))
+        },
+        rotY: Number(yaw.toFixed(3))
+      };
+
+      // Si le joueur est le Loup pendant la phase de chasse, vérifier les captures
+      if (state.role === 'wolf' && room.roundState?.phase === 'hunting') {
+        const elapsedHuntSec = (now - room.roundState.phaseStartAt) / 1000;
+        const pointsForWolf = elapsedHuntSec <= NORMAL_HUNT_SECONDS ? 10 : 5;
+
+        let caughtAny = false;
+        Object.values(players).forEach((other) => {
+          if (other.id !== state.playerId && other.role === 'villager' && other.alive && !other.invisible) {
+            const dx = (other.pos?.x || 0) - camera.position.x;
+            const dz = (other.pos?.z || 0) - camera.position.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist < 2.5) {
+              caughtAny = true;
+              players[other.id] = {
+                ...other,
+                alive: false,
+                lastActionText: `Trouvé par ${state.pseudo} !`
+              };
+              state.score += pointsForWolf;
+              players[state.playerId].score = state.score;
+              showBanner(
+                `🎯 ${other.pseudo} TROUVÉ !`,
+                `+${pointsForWolf} points (${elapsedHuntSec <= NORMAL_HUNT_SECONDS ? 'avant 1 min' : 'durant les 20s sprint'})`,
+                2200
+              );
+            }
+          }
+        });
+
+        if (caughtAny) {
+          playSound('catch');
+        }
+      }
+
+      // L'hôte gère aussi le déplacement des bots et la détection des captures par un bot-loup
+      if (room.hostId === state.playerId && room.roundState?.phase === 'hunting') {
+        const elapsedHuntSec = (now - room.roundState.phaseStartAt) / 1000;
+        const pointsForWolf = elapsedHuntSec <= NORMAL_HUNT_SECONDS ? 10 : 5;
+        const wolfObj = players[room.roundState.wolfId];
+
+        Object.values(players).forEach((p) => {
+          if (!p.isBot || !p.alive) return;
+          const curX = p.pos?.x || 0;
+          const curZ = p.pos?.z || 0;
+          const botSpeed = p.role === 'wolf' ? (elapsedHuntSec > NORMAL_HUNT_SECONDS ? 11 : 6.2) : 5.4;
+
+          let dirX = Math.cos((p.rotY || 0) + Math.sin(now * 0.001 + curX) * 0.4);
+          let dirZ = Math.sin((p.rotY || 0) + Math.sin(now * 0.001 + curX) * 0.4);
+
+          if (p.role === 'villager' && wolfObj?.pos) {
+            const awayX = curX - wolfObj.pos.x;
+            const awayZ = curZ - wolfObj.pos.z;
+            const distWolf = Math.hypot(awayX, awayZ) || 1;
+            if (distWolf < 18) {
+              dirX = awayX / distWolf;
+              dirZ = awayZ / distWolf;
+            }
+          } else if (p.role === 'wolf') {
+            // Cibler le villageois visible le plus proche
+            let closest = null;
+            let bestDist = Infinity;
+            Object.values(players).forEach((v) => {
+              if (v.role === 'villager' && v.alive && !v.invisible && v.pos) {
+                const d = Math.hypot(v.pos.x - curX, v.pos.z - curZ);
+                if (d < bestDist) {
+                  bestDist = d;
+                  closest = v;
+                }
+              }
+            });
+            if (closest) {
+              const toX = closest.pos.x - curX;
+              const toZ = closest.pos.z - curZ;
+              const len = Math.hypot(toX, toZ) || 1;
+              dirX = toX / len;
+              dirZ = toZ / len;
+            }
+          }
+
+          let nextX = clampToMap(curX + dirX * botSpeed * 0.09);
+          let nextZ = clampToMap(curZ + dirZ * botSpeed * 0.09);
+          const resolved = resolveWorldCollisions(nextX, nextZ, 0.7);
+
+          players[p.id] = {
+            ...p,
+            pos: { x: resolved.x, y: 1.7, z: resolved.z },
+            rotY: Math.atan2(dirX, dirZ)
+          };
+
+          if (p.role === 'wolf') {
+            Object.values(players).forEach((v) => {
+              if (v.role === 'villager' && v.alive && !v.invisible && v.pos) {
+                const distCatch = Math.hypot(v.pos.x - resolved.x, v.pos.z - resolved.z);
+                if (distCatch < 2.3) {
+                  players[v.id] = { ...v, alive: false };
+                  players[p.id].score = (players[p.id].score || 0) + pointsForWolf;
+                  playSound('catch');
+                }
+              }
+            });
+          }
+        });
+      }
+
+      state.localRooms.set(room.id, { ...room, players });
+      state.currentRoom = { ...room, players };
+      updateRemotePlayerMeshes(players);
+
+      if (!localModeOnly && db && currentUser) {
+        try {
+          await updateDoc(getRoomDocRef(room.id), { players });
+        } catch (e) {}
+      }
+    }
+
+    function onRoomSnapshotData(room) {
+      state.currentRoom = room;
+      if (!room) return;
+
+      const me = room.players?.[state.playerId];
+      if (me) {
+        state.role = me.role || state.role;
+        state.alive = me.alive !== false;
+        state.score = me.score || 0;
+      }
+
+      if (room.status === 'waiting') {
+        setScreen('lobby');
+        renderLobbyUI(room);
+        return;
+      }
+
+      if (room.status === 'playing' || room.status === 'finished') {
+        applyLocalRoundSetup(room);
+        updateRemotePlayerMeshes(room.players || {});
+        renderRoundSummary(room);
+      }
+    }
+
+    // Boucle de contrôle du chronomètre de round (appelée chaque frame)
+    let lastCountdownSecond = null;
+    let announcedSprint = false;
+
+    function updateRoundTimerAndPhases() {
+      const room = state.currentRoom;
+      if (!room || room.status !== 'playing' || !room.roundState) return;
+
+      const rState = room.roundState;
+      const now = Date.now();
+
+      // 1. Phase d'attente du Loup (écran noir 10..9..8... RUN)
+      if (rState.phase === 'wolf_blind') {
+        const elapsed = (now - rState.phaseStartAt) / 1000;
+        const remaining = Math.max(0, Math.ceil(BLINDFOLD_SECONDS - elapsed));
+
+        const blindfoldEl = document.getElementById('wolf-blindfold');
+        const countNumEl = document.getElementById('wolf-countdown-num');
+
+        if (state.role === 'wolf') {
+          blindfoldEl.classList.remove('hidden');
+          blindfoldEl.classList.add('flex');
+
+          if (remaining > 0) {
+            countNumEl.textContent = String(remaining);
+            if (lastCountdownSecond !== remaining) {
+              lastCountdownSecond = remaining;
+              playSound('tick');
+            }
+          } else {
+            countNumEl.textContent = 'RUN !';
+            if (lastCountdownSecond !== 0) {
+              lastCountdownSecond = 0;
+              playSound('run');
+            }
+          }
+        } else {
+          blindfoldEl.classList.add('hidden');
+          blindfoldEl.classList.remove('flex');
+        }
+
+        document.getElementById('hud-round').textContent = `Round ${rState.currentRound} / ${room.settings?.maxRounds || 3}`;
+        document.getElementById('hud-role').textContent = state.role === 'wolf' ? '🐺 Le Loup' : '🏡 Villageois';
+        document.getElementById('hud-timer').textContent = `00:${String(remaining).padStart(2, '0')}`;
+        document.getElementById('hud-phase-label').textContent =
+          state.role === 'wolf' ? 'Écran noir — Attente du départ' : 'Cache-toi ! Le Loup arrive...';
+
+        if (room.hostId === state.playerId && elapsed >= BLINDFOLD_SECONDS) {
+          announcedSprint = false;
+          patchRoom(room.id, {
+            roundState: {
+              ...rState,
+              phase: 'hunting',
+              phaseStartAt: now
+            }
+          });
+        }
+        return;
+      }
+
+      // Masquer l'écran noir dès la phase de chasse
+      const blindfoldEl = document.getElementById('wolf-blindfold');
+      blindfoldEl.classList.add('hidden');
+      blindfoldEl.classList.remove('flex');
+
+      // 2. Phase de chasse (60s speed x1 + 20s speed x2 = 80s)
+      if (rState.phase === 'hunting') {
+        const elapsed = (now - rState.phaseStartAt) / 1000;
+        const remainingTotal = Math.max(0, TOTAL_HUNT_SECONDS - elapsed);
+        const isSprintPhase = elapsed >= NORMAL_HUNT_SECONDS;
+
+        const sprintVignette = document.getElementById('sprint-vignette');
+        if (isSprintPhase) {
+          sprintVignette.style.opacity = '1';
+          if (!announcedSprint) {
+            announcedSprint = true;
+            playSound('run');
+            showBanner('🔥 SPRINT FINAL (20s) !', 'Le Loup passe à SPEED ×2 (+5 pts par capture) !', 2600);
+          }
+        } else {
+          sprintVignette.style.opacity = '0';
+        }
+
+        const mins = Math.floor(remainingTotal / 60);
+        const secs = Math.floor(remainingTotal % 60);
+        document.getElementById('hud-round').textContent = `Round ${rState.currentRound} / ${room.settings?.maxRounds || 3}`;
+        document.getElementById('hud-role').textContent = state.role === 'wolf' ? '🐺 Le Loup' : '🏡 Villageois';
+        document.getElementById('hud-timer').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        document.getElementById('hud-phase-label').textContent = isSprintPhase
+          ? '🔥 Sprint Final (Loup Speed ×2)'
+          : 'Chasse en cours (Loup Speed ×1)';
+        document.getElementById('hud-score').textContent = `${state.score} pts`;
+
+        const villagers = Object.values(room.players || {}).filter((p) => p.role === 'villager');
+        const aliveVillagers = villagers.filter((p) => p.alive);
+        document.getElementById('hud-alive-count').textContent = `${aliveVillagers.length} / ${villagers.length}`;
+
+        // Effet visuel Invisibilité
+        const invisVignette = document.getElementById('invis-vignette');
+        invisVignette.style.opacity = now < state.activeEffects.invisUntil ? '1' : '0';
+
+        // Boussole Omniscience pour le Loup
+        const compassEl = document.getElementById('omniscience-compass');
+        if (state.role === 'wolf' && now < state.activeEffects.omniscienceUntil) {
+          const directions = aliveVillagers
+            .filter((v) => v.pos)
+            .map((v) => {
+              const dx = v.pos.x - camera.position.x;
+              const dz = v.pos.z - camera.position.z;
+              const angleToTarget = Math.atan2(dx, dz);
+              const diff = normalizeAngle(angleToTarget - yaw);
+              const dirWord =
+                Math.abs(diff) < 0.45
+                  ? 'DEVANT'
+                  : diff > 0.45 && diff < 2.2
+                  ? 'À DROITE'
+                  : diff < -0.45 && diff > -2.2
+                  ? 'À GAUCHE'
+                  : 'DERRIÈRE';
+              const distMeters = Math.round(Math.hypot(dx, dz));
+              return `${v.pseudo}: ${dirWord} (${distMeters}m)`;
+            });
+          document.getElementById('omniscience-text').textContent =
+            directions.length > 0 ? directions.join(' • ') : 'Aucun villageois restant';
+          compassEl.classList.remove('hidden');
+        } else {
+          compassEl.classList.add('hidden');
+        }
+
+        // Vérification de fin de round par l'hôte
+        if (room.hostId === state.playerId) {
+          if (aliveVillagers.length === 0) {
+            concludeRound(room, 'Le Loup a trouvé tous les villageois !');
+          } else if (remainingTotal <= 0) {
+            concludeRound(room, 'Le temps est écoulé ! Les villageois survivants remportent des points.');
+          }
+        }
+      }
+    }
+
+    function normalizeAngle(a) {
+      while (a > Math.PI) a -= Math.PI * 2;
+      while (a < -Math.PI) a += Math.PI * 2;
+      return a;
+    }
+
+    // -----------------------------------------------------------------------
+    // 11. SCÈNE 3D THREE.JS (GRANDE CARTE, LAC, PONT, MAISON, FORÊT)
+    // -----------------------------------------------------------------------
+    const canvas = document.getElementById('game-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x7dd3fc);
+    scene.fog = new THREE.FogExp2(0x93c5fd, 0.0085);
+
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 220);
+    camera.position.set(0, 1.7, 20);
+
+    // Lumières
+    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x3f6212, 0.95);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.25);
+    dirLight.position.set(35, 55, 25);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 1024;
+    dirLight.shadow.mapSize.height = 1024;
+    dirLight.shadow.camera.near = 5;
+    dirLight.shadow.camera.far = 160;
+    const d = 65;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    scene.add(dirLight);
+
+    // Colliders circulaires / rectangulaires pour une navigation fluide et fiable
+    const solidCircles = []; // { x, z, r }
+    const solidBoxes = [];   // { minX, maxX, minZ, maxZ }
+
+    function addSolidCircle(x, z, r) {
+      solidCircles.push({ x, z, r });
+    }
+
+    function addSolidBox(minX, maxX, minZ, maxZ) {
+      solidBoxes.push({ minX, maxX, minZ, maxZ });
+    }
+
+    function buildWorld() {
+      // Sol principal (grande prairie)
+      const groundGeo = new THREE.PlaneGeometry(MAP_HALF_SIZE * 2.4, MAP_HALF_SIZE * 2.4);
       const groundMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.9 });
       const ground = new THREE.Mesh(groundGeo, groundMat);
       ground.rotation.x = -Math.PI / 2;
       ground.receiveShadow = true;
       scene.add(ground);
 
-      // Murs d'enceinte périphériques (limites de la carte : -78 à +78)
+      // Murets / clôtures périphériques de la grande carte
       const wallMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.85 });
-      const borderConfigs = [
-        { x: 0, z: -80, w: 162, d: 3, h: 6 },
-        { x: 0, z: 80, w: 162, d: 3, h: 6 },
-        { x: -80, z: 0, w: 3, d: 162, h: 6 },
-        { x: 80, z: 0, w: 3, d: 162, h: 6 }
-      ];
-      borderConfigs.forEach(b => {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), wallMat);
-        m.position.set(b.x, b.h / 2, b.z);
-        m.castShadow = true;
-        m.receiveShadow = true;
-        scene.add(m);
-        addBoxCollider(b.x, b.z, b.w, b.d, b.h);
-      });
+      const borderNorth = new THREE.Mesh(new THREE.BoxGeometry(MAP_HALF_SIZE * 2 + 2, 4, 2), wallMat);
+      borderNorth.position.set(0, 2, -MAP_HALF_SIZE - 1);
+      scene.add(borderNorth);
 
-      // 2. LE PETIT LAC (Nord-Ouest : x = -28, z = -24)
-      const lakeGroup = new THREE.Group();
-      const waterGeo = new THREE.CircleGeometry(18, 32);
-      const waterMat = new THREE.MeshStandardMaterial({
-        color: 0x0284c7,
-        roughness: 0.15,
-        metalness: 0.65,
-        transparent: true,
-        opacity: 0.88
-      });
-      lakeMesh = new THREE.Mesh(waterGeo, waterMat);
-      lakeMesh.rotation.x = -Math.PI / 2;
-      lakeMesh.position.set(-28, 0.08, -24);
-      lakeGroup.add(lakeMesh);
+      const borderSouth = borderNorth.clone();
+      borderSouth.position.set(0, 2, MAP_HALF_SIZE + 1);
+      scene.add(borderSouth);
 
-      // Berge sableuse autour du lac
-      const sandGeo = new THREE.RingGeometry(17.5, 20.5, 32);
-      const sandMat = new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.95 });
-      const sand = new THREE.Mesh(sandGeo, sandMat);
-      sand.rotation.x = -Math.PI / 2;
-      sand.position.set(-28, 0.04, -24);
-      lakeGroup.add(sand);
+      const borderWest = new THREE.Mesh(new THREE.BoxGeometry(2, 4, MAP_HALF_SIZE * 2 + 2), wallMat);
+      borderWest.position.set(-MAP_HALF_SIZE - 1, 2, 0);
+      scene.add(borderWest);
 
-      // Ponton en bois sur le lac
-      const dockMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
-      const dock = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.35, 11), dockMat);
-      dock.position.set(-28, 0.35, -11);
-      dock.castShadow = true;
-      dock.receiveShadow = true;
-      lakeGroup.add(dock);
+      const borderEast = borderWest.clone();
+      borderEast.position.set(MAP_HALF_SIZE + 1, 2, 0);
+      scene.add(borderEast);
 
-      // Pilotis du ponton
-      [[-29.3, -15], [-26.7, -15], [-29.3, -8], [-26.7, -8]].forEach(([px, pz]) => {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.3), dockMat);
-        post.position.set(px, 0.5, pz);
-        lakeGroup.add(post);
-      });
-      scene.add(lakeGroup);
+      // ---------------------------------------------------------------------
+      // 1) PETIT LAC & PONT EN BOIS (Nord-Ouest de la carte)
+      // ---------------------------------------------------------------------
+      const lakeX = -22;
+      const lakeZ = -18;
+      const lakeRadius = 12.5;
 
-      // 3. LA PETITE MAISON VISITABLE (Sud-Est : x = 26, z = 22)
-      buildHouse(26, 22);
+      // Berge sablonneuse
+      const shoreMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(lakeRadius + 1.6, lakeRadius + 2.0, 0.14, 36),
+        new THREE.MeshStandardMaterial({ color: 0xd6b88c, roughness: 0.95 })
+      );
+      shoreMesh.position.set(lakeX, 0.05, lakeZ);
+      shoreMesh.receiveShadow = true;
+      scene.add(shoreMesh);
 
-      // 4. FORÊT D'ARBRES, ROCHERS, BUISSONS ET MURETS (positions déterministes pour tous les joueurs)
-      const treePositions = [
-        [-55, -55], [-48, -62], [-62, -40], [-52, -10], [-64, 15], [-50, 42], [-60, 60],
-        [-32, 48], [-15, 58], [5, 62], [48, 55], [62, 42], [58, -10], [64, -38],
-        [48, -58], [22, -62], [0, -52], [-12, -5], [8, -28], [38, -22], [-18, 26], [12, 42]
-      ];
-      treePositions.forEach(([tx, tz]) => createTree(tx, tz));
+      // Eau du petit lac
+      const waterMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(lakeRadius, lakeRadius, 0.22, 36),
+        new THREE.MeshStandardMaterial({
+          color: 0x0284c7,
+          roughness: 0.18,
+          metalness: 0.25,
+          transparent: true,
+          opacity: 0.88
+        })
+      );
+      waterMesh.position.set(lakeX, 0.12, lakeZ);
+      scene.add(waterMesh);
+      addSolidCircle(lakeX, lakeZ, lakeRadius - 0.6);
 
-      // Rochers pour se cacher derrière
-      const rockPositions = [
-        [-10, -40, 2.6], [15, -45, 3.1], [45, -40, 2.8], [52, 12, 3.0],
-        [-38, 22, 3.2], [-8, 14, 2.2], [4, -12, 2.4], [-46, -2, 2.5]
-      ];
-      rockPositions.forEach(([rx, rz, scale]) => createRock(rx, rz, scale));
+      // Ponton / passerelle en bois au-dessus du bord du lac
+      const dockMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.8 });
+      const dockMesh = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.25, 9), dockMat);
+      dockMesh.position.set(lakeX + lakeRadius - 2.5, 0.35, lakeZ + 4);
+      dockMesh.rotation.y = -0.35;
+      dockMesh.castShadow = true;
+      dockMesh.receiveShadow = true;
+      scene.add(dockMesh);
 
-      // Buissons denses (cachettes visuelles sans collision bloquante pour pouvoir entrer dedans !)
-      const bushPositions = [
-        [-20, -2], [-6, -22], [18, 4], [38, 36], [14, 34], [-25, 38],
-        [-45, 30], [42, -8], [26, -38], [-14, -52], [54, -24], [-35, -48]
-      ];
-      bushPositions.forEach(([bx, bz]) => createBush(bx, bz));
+      // ---------------------------------------------------------------------
+      // 2) PETITE MAISON VISITABLE (Nord-Est de la carte)
+      // ---------------------------------------------------------------------
+      const houseX = 22;
+      const houseZ = -14;
+      const houseW = 11;
+      const houseD = 10;
+      const wallH = 4.2;
 
-      // Murets de pierre en L
-      createWallSegment(-4, 32, 9, 1.1, 2.2);
-      createWallSegment(-8, 28, 1.1, 8, 2.2);
-      createWallSegment(12, -16, 8, 1.1, 2.2);
-    }
+      const houseWallMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.8 });
+      const timberMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.75 });
 
-    function buildHouse(hx, hz) {
-      const houseGroup = new THREE.Group();
-      const wallColor = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.85 });
-      const woodColor = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
-      const roofColor = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.75 });
-
-      // Plancher intérieur
-      const floor = new THREE.Mesh(new THREE.BoxGeometry(14, 0.2, 12), woodColor);
-      floor.position.set(hx, 0.1, hz);
-      floor.receiveShadow = true;
-      houseGroup.add(floor);
+      // Plancher intérieur en bois
+      const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(houseW, 0.2, houseD), timberMat);
+      floorMesh.position.set(houseX, 0.1, houseZ);
+      floorMesh.receiveShadow = true;
+      scene.add(floorMesh);
 
       // Mur arrière (Nord)
-      const backWall = new THREE.Mesh(new THREE.BoxGeometry(14, 4.5, 0.5), wallColor);
-      backWall.position.set(hx, 2.25, hz - 6);
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(houseW, wallH, 0.4), houseWallMat);
+      backWall.position.set(houseX, wallH / 2, houseZ - houseD / 2);
       backWall.castShadow = true;
-      backWall.receiveShadow = true;
-      houseGroup.add(backWall);
-      addBoxCollider(hx, hz - 6, 14, 0.6, 4.5);
+      scene.add(backWall);
+      addSolidBox(houseX - houseW / 2, houseX + houseW / 2, houseZ - houseD / 2 - 0.3, houseZ - houseD / 2 + 0.3);
 
-      // Mur gauche (Ouest) avec ouverture fenêtre
-      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.5, 4.5, 12), wallColor);
-      leftWall.position.set(hx - 7, 2.25, hz);
+      // Mur gauche (Ouest)
+      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, wallH, houseD), houseWallMat);
+      leftWall.position.set(houseX - houseW / 2, wallH / 2, houseZ);
       leftWall.castShadow = true;
-      houseGroup.add(leftWall);
-      addBoxCollider(hx - 7, hz, 0.6, 12, 4.5);
+      scene.add(leftWall);
+      addSolidBox(houseX - houseW / 2 - 0.3, houseX - houseW / 2 + 0.3, houseZ - houseD / 2, houseZ + houseD / 2);
 
       // Mur droit (Est)
-      const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.5, 4.5, 12), wallColor);
-      rightWall.position.set(hx + 7, 2.25, hz);
-      rightWall.castShadow = true;
-      houseGroup.add(rightWall);
-      addBoxCollider(hx + 7, hz, 0.6, 12, 4.5);
+      const rightWall = leftWall.clone();
+      rightWall.position.set(houseX + houseW / 2, wallH / 2, houseZ);
+      scene.add(rightWall);
+      addSolidBox(houseX + houseW / 2 - 0.3, houseX + houseW / 2 + 0.3, houseZ - houseD / 2, houseZ + houseD / 2);
 
-      // Mur avant (Sud) divisé en 2 pour laisser une large porte ouverte au centre (largeur 3.2)
-      const frontLeft = new THREE.Mesh(new THREE.BoxGeometry(5.4, 4.5, 0.5), wallColor);
-      frontLeft.position.set(hx - 4.3, 2.25, hz + 6);
+      // Mur avant (Sud) avec large ouverture de porte au centre
+      const frontHalfW = (houseW - 2.6) / 2;
+      const frontLeft = new THREE.Mesh(new THREE.BoxGeometry(frontHalfW, wallH, 0.4), houseWallMat);
+      frontLeft.position.set(houseX - houseW / 2 + frontHalfW / 2, wallH / 2, houseZ + houseD / 2);
       frontLeft.castShadow = true;
-      houseGroup.add(frontLeft);
-      addBoxCollider(hx - 4.3, hz + 6, 5.4, 0.6, 4.5);
+      scene.add(frontLeft);
+      addSolidBox(houseX - houseW / 2, houseX - houseW / 2 + frontHalfW, houseZ + houseD / 2 - 0.3, houseZ + houseD / 2 + 0.3);
 
-      const frontRight = new THREE.Mesh(new THREE.BoxGeometry(5.4, 4.5, 0.5), wallColor);
-      frontRight.position.set(hx + 4.3, 2.25, hz + 6);
+      const frontRight = new THREE.Mesh(new THREE.BoxGeometry(frontHalfW, wallH, 0.4), houseWallMat);
+      frontRight.position.set(houseX + houseW / 2 - frontHalfW / 2, wallH / 2, houseZ + houseD / 2);
       frontRight.castShadow = true;
-      houseGroup.add(frontRight);
-      addBoxCollider(hx + 4.3, hz + 6, 5.4, 0.6, 4.5);
+      scene.add(frontRight);
+      addSolidBox(houseX + houseW / 2 - frontHalfW, houseX + houseW / 2, houseZ + houseD / 2 - 0.3, houseZ + houseD / 2 + 0.3);
 
       // Linteau au-dessus de la porte
-      const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.1, 0.5), wallColor);
-      lintel.position.set(hx, 3.95, hz + 6);
-      houseGroup.add(lintel);
+      const doorHeader = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.3, 0.4), houseWallMat);
+      doorHeader.position.set(houseX, wallH - 0.65, houseZ + houseD / 2);
+      scene.add(doorHeader);
 
-      // Toit en pyramide / prisme
-      const roofGeo = new THREE.ConeGeometry(10.8, 3.8, 4);
-      const roof = new THREE.Mesh(roofGeo, roofColor);
-      roof.position.set(hx, 6.3, hz);
-      roof.rotation.y = Math.PI / 4;
-      roof.castShadow = true;
-      houseGroup.add(roof);
+      // Toit pyramidal / en pente
+      const roofMesh = new THREE.Mesh(new THREE.ConeGeometry(8.8, 3.6, 4), roofMat);
+      roofMesh.position.set(houseX, wallH + 1.8, houseZ);
+      roofMesh.rotation.y = Math.PI / 4;
+      roofMesh.castShadow = true;
+      scene.add(roofMesh);
 
-      // Meubles / Cachettes à l'intérieur : Table + Armoire + Caisses
-      const table = new THREE.Mesh(new THREE.BoxGeometry(3, 1.1, 1.8), woodColor);
-      table.position.set(hx - 3.5, 0.65, hz - 2.5);
-      table.castShadow = true;
-      houseGroup.add(table);
-      addBoxCollider(hx - 3.5, hz - 2.5, 3, 1.8, 1.2);
+      // Meubles à l'intérieur de la maison (table + caisses pour se cacher)
+      const tableMesh = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.0, 1.4), timberMat);
+      tableMesh.position.set(houseX - 2.4, 0.5, houseZ - 1.8);
+      tableMesh.castShadow = true;
+      scene.add(tableMesh);
+      addSolidBox(houseX - 3.7, houseX - 1.1, houseZ - 2.5, houseZ - 1.1);
 
-      const wardrobe = new THREE.Mesh(new THREE.BoxGeometry(1.6, 3.4, 2.8), woodColor);
-      wardrobe.position.set(hx + 4.8, 1.8, hz - 3.2);
-      wardrobe.castShadow = true;
-      houseGroup.add(wardrobe);
-      addBoxCollider(hx + 4.8, hz - 3.2, 1.6, 2.8, 3.4);
+      const crateMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, 1.6), roofMat);
+      crateMesh.position.set(houseX + 2.6, 0.8, houseZ - 2.2);
+      crateMesh.castShadow = true;
+      scene.add(crateMesh);
+      addSolidBox(houseX + 1.8, houseX + 3.4, houseZ - 3.0, houseZ - 1.4);
 
-      const crate = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 1.5), new THREE.MeshStandardMaterial({ color: 0xb45309 }));
-      crate.position.set(hx + 4.5, 0.85, hz + 2.5);
-      crate.castShadow = true;
-      houseGroup.add(crate);
-      addBoxCollider(hx + 4.5, hz + 2.5, 1.5, 1.5, 1.5);
+      // ---------------------------------------------------------------------
+      // 3) ARBRES, ROCHERS ET BUISSONS SUR LA GRANDE CARTE
+      // ---------------------------------------------------------------------
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
+      const foliageMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85 });
+      const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 });
+      const bushMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.85 });
 
-      scene.add(houseGroup);
-    }
+      const treeSpots = [
+        [-40, -35], [-10, -42], [12, -38], [42, -32],
+        [-42, 8], [-16, 28], [18, 26], [38, 12],
+        [-32, 42], [0, 44], [30, 40], [45, -2]
+      ];
 
-    function createTree(x, z) {
-      const trunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.45, 0.65, 4.2, 8),
-        new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 })
-      );
-      trunk.position.set(x, 2.1, z);
-      trunk.castShadow = true;
-      trunk.receiveShadow = true;
-      scene.add(trunk);
+      treeSpots.forEach(([tx, tz]) => {
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.65, 3.2, 8), trunkMat);
+        trunk.position.set(tx, 1.6, tz);
+        trunk.castShadow = true;
+        scene.add(trunk);
 
-      const leavesMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 });
-      const cone1 = new THREE.Mesh(new THREE.ConeGeometry(2.8, 4.5, 8), leavesMat);
-      cone1.position.set(x, 5.2, z);
-      cone1.castShadow = true;
-      scene.add(cone1);
+        const crown1 = new THREE.Mesh(new THREE.ConeGeometry(2.8, 4.5, 8), foliageMat);
+        crown1.position.set(tx, 4.8, tz);
+        crown1.castShadow = true;
+        scene.add(crown1);
 
-      const cone2 = new THREE.Mesh(new THREE.ConeGeometry(2.1, 3.8, 8), leavesMat);
-      cone2.position.set(x, 7.4, z);
-      cone2.castShadow = true;
-      scene.add(cone2);
+        const crown2 = new THREE.Mesh(new THREE.ConeGeometry(2.1, 3.6, 8), foliageMat);
+        crown2.position.set(tx, 6.8, tz);
+        crown2.castShadow = true;
+        scene.add(crown2);
 
-      addBoxCollider(x, z, 1.2, 1.2, 4.5);
-    }
-
-    function createRock(x, z, s) {
-      const rock = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(s, 0),
-        new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 })
-      );
-      rock.position.set(x, s * 0.65, z);
-      rock.rotation.set(0.3, s, 0.2);
-      rock.castShadow = true;
-      rock.receiveShadow = true;
-      scene.add(rock);
-      addBoxCollider(x, z, s * 1.6, s * 1.6, s * 1.4);
-    }
-
-    function createBush(x, z) {
-      const bushMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.9 });
-      const b1 = new THREE.Mesh(new THREE.SphereGeometry(1.75, 10, 8), bushMat);
-      b1.position.set(x, 1.2, z);
-      b1.castShadow = true;
-      scene.add(b1);
-      // Pas de collider bloquant pour permettre aux joueurs de se cacher à l'intérieur !
-    }
-
-    function createWallSegment(x, z, w, d, h) {
-      const m = new THREE.Mesh(
-        new THREE.BoxGeometry(w, h, d),
-        new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.85 })
-      );
-      m.position.set(x, h / 2, z);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      scene.add(m);
-      addBoxCollider(x, z, w, d, h);
-    }
-
-    // Création de l'avatar 3D d'un autre joueur (Loup ou Villageois)
-    function createPlayerAvatar(uid, pseudo, isWolf) {
-      const group = new THREE.Group();
-
-      // Corps
-      const bodyMat = new THREE.MeshStandardMaterial({
-        color: isWolf ? 0x1e1b18 : 0x3b82f6,
-        roughness: 0.6
+        addSolidCircle(tx, tz, 0.8);
       });
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, 1.4, 12), bodyMat);
-      body.position.y = 0.7;
+
+      const rockSpots = [
+        [-6, -6], [8, 6], [-28, 16], [28, 20], [-8, 16], [14, -26]
+      ];
+
+      rockSpots.forEach(([rx, rz]) => {
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.6, 0), rockMat);
+        rock.position.set(rx, 1.0, rz);
+        rock.castShadow = true;
+        rock.receiveShadow = true;
+        scene.add(rock);
+        addSolidCircle(rx, rz, 1.5);
+      });
+
+      // Buissons décoratifs traversables pour camoufler les villageois
+      const bushSpots = [
+        [-12, -8], [10, -4], [-4, 10], [6, 18], [-22, 4], [12, 8]
+      ];
+      bushSpots.forEach(([bx, bz]) => {
+        const bush = new THREE.Mesh(new THREE.SphereGeometry(1.45, 10, 8), bushMat);
+        bush.position.set(bx, 0.9, bz);
+        bush.scale.set(1.2, 0.75, 1.2);
+        scene.add(bush);
+      });
+    }
+
+    buildWorld();
+
+    // Avatars 3D des autres joueurs
+    const remoteMeshes = new Map();
+
+    function createPlayerAvatar(playerData) {
+      const group = new THREE.Group();
+      const isWolf = playerData.role === 'wolf';
+
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: isWolf ? 0xdc2626 : 0x2563eb,
+        roughness: 0.5,
+        transparent: true,
+        opacity: 1
+      });
+      const headMat = new THREE.MeshStandardMaterial({
+        color: isWolf ? 0x991b1b : 0xfbbf24,
+        roughness: 0.5,
+        transparent: true,
+        opacity: 1
+      });
+
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.95, 6, 10), bodyMat);
+      body.position.y = 1.05;
       body.castShadow = true;
       group.add(body);
 
-      // Tête
-      const headMat = new THREE.MeshStandardMaterial({
-        color: isWolf ? 0x292524 : 0xfed7aa,
-        roughness: 0.5
-      });
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 14), headMat);
-      head.position.y = 1.7;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), headMat);
+      head.position.y = 1.95;
       head.castShadow = true;
       group.add(head);
 
-      if (isWolf) {
-        // Oreilles pointues de Loup + Yeux rouges lumineux
-        const earGeo = new THREE.ConeGeometry(0.14, 0.42, 4);
-        const earL = new THREE.Mesh(earGeo, bodyMat);
-        earL.position.set(-0.22, 2.15, 0);
-        const earR = new THREE.Mesh(earGeo, bodyMat);
-        earR.position.set(0.22, 2.15, 0);
-        group.add(earL, earR);
-
-        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-        const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), eyeMat);
-        eyeL.position.set(-0.15, 1.75, -0.36);
-        const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), eyeMat);
-        eyeR.position.set(0.15, 1.75, -0.36);
-        group.add(eyeL, eyeR);
-      }
-
-      // Étiquette Pseudo flottante
-      const canvas = document.createElement('canvas');
-      canvas.width = 256;
-      canvas.height = 64;
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = isWolf ? 'rgba(153, 27, 27, 0.82)' : 'rgba(15, 23, 42, 0.78)';
-      ctx.roundRect(16, 10, 224, 44, 14);
-      ctx.fill();
-      ctx.font = 'bold 24px Inter, sans-serif';
-      ctx.fillStyle = '#ffffff';
-      ctx.textAlign = 'center';
-      ctx.fillText(isWolf ? `🐺 ${pseudo}` : pseudo, 128, 40);
-
-      const tex = new THREE.CanvasTexture(canvas);
-      const spriteMat = new THREE.SpriteMaterial({ map: tex, transparent: true });
-      const sprite = new THREE.Sprite(spriteMat);
-      sprite.position.y = 2.55;
-      sprite.scale.set(2.4, 0.6, 1);
-      group.add(sprite);
-
-      scene.add(group);
-      remoteAvatars[uid] = { group, isWolf };
-      return remoteAvatars[uid];
+      return group;
     }
 
-    function clearAllRemoteAvatars() {
-      Object.keys(remoteAvatars).forEach(uid => {
-        scene.remove(remoteAvatars[uid].group);
-        delete remoteAvatars[uid];
+    function updateRemotePlayerMeshes(playersMap) {
+      const activeIds = new Set();
+
+      Object.values(playersMap || {}).forEach((p) => {
+        if (!p || p.id === state.playerId || !p.pos) return;
+        activeIds.add(p.id);
+
+        let mesh = remoteMeshes.get(p.id);
+        if (!mesh) {
+          mesh = createPlayerAvatar(p);
+          scene.add(mesh);
+          remoteMeshes.set(p.id, mesh);
+        }
+
+        mesh.position.set(p.pos.x, (p.pos.y || 1.7) - 1.7, p.pos.z);
+        mesh.rotation.y = p.rotY || 0;
+
+        // Masquer les villageois invisibles pour le Loup
+        const hideFromMe = state.role === 'wolf' && p.role === 'villager' && p.invisible;
+        mesh.visible = p.alive !== false && !hideFromMe;
+      });
+
+      remoteMeshes.forEach((mesh, id) => {
+        if (!activeIds.has(id)) {
+          scene.remove(mesh);
+          remoteMeshes.delete(id);
+        }
       });
     }
 
-    // -------------------------------------------------------------------------
-    // 5. ÉTAT DU JEU & CONTRÔLES PREMIÈRE PERSONNE (FPS)
-    // -------------------------------------------------------------------------
-    let currentRoomId = null;
-    let roomUnsubscribe = null;
-    let roomData = null;
-    let isHost = false;
+    // -----------------------------------------------------------------------
+    // 12. CONTRÔLES CLAVIER, SOURIS & TACTILE + COLLISIONS
+    // -----------------------------------------------------------------------
+    const keys = {};
+    let yaw = 0;
+    let pitch = 0;
+    let velY = 0;
+    let isGrounded = true;
 
-    // État physique local du joueur
-    const playerState = {
-      x: 0,
-      y: 1.7,
-      z: 0,
-      vy: 0,
-      yaw: 0,
-      pitch: 0,
-      isGrounded: true,
-      invisibleUntil: 0,
-      speedBoostUntil: 0,
-      speedBoostMult: 1,
-      omniscienceUntil: 0,
-      powersUsed: { inv: 0, run: 0, pouf: 0, omni: 0 }
-    };
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
 
-    const keys = { w: false, a: false, s: false, d: false, space: false };
-    let isPointerLocked = false;
-    let lastSyncTime = 0;
-    let roundProcessedLock = false;
-    let botInterval = null;
+      if (document.getElementById('hud-game').classList.contains('hidden')) return;
 
-    // Configuration des contrôles clavier / souris / tactile
-    function setupControls() {
-      const canvas = document.getElementById('game-canvas');
-      const lockBanner = document.getElementById('pointer-lock-banner');
+      if (e.code === 'Space' && isGrounded) {
+        velY = 7.6;
+        isGrounded = false;
+      }
 
-      lockBanner.addEventListener('click', () => {
-        ensureAudio();
-        if (canvas.requestPointerLock) {
+      if (e.code === 'Digit1') {
+        activatePower(state.role === 'wolf' ? 'omniscience' : 'invis');
+      } else if (e.code === 'Digit2' && state.role === 'villager') {
+        activatePower('run');
+      } else if (e.code === 'Digit3' && state.role === 'villager') {
+        activatePower('pouf');
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      keys[e.code] = false;
+    });
+
+    canvas.addEventListener('click', () => {
+      if (!document.getElementById('hud-game').classList.contains('hidden') && document.pointerLockElement !== canvas) {
+        try {
           canvas.requestPointerLock();
-        }
-      });
+        } catch (e) {}
+      }
+    });
 
-      document.addEventListener('pointerlockchange', () => {
-        isPointerLocked = document.pointerLockElement === canvas;
-        if (roomData && roomData.status === 'playing') {
-          lockBanner.classList.toggle('hidden', isPointerLocked);
-        }
-      });
-
-      document.addEventListener('mousemove', (e) => {
-        if (!isPointerLocked || !roomData || roomData.status !== 'playing') return;
+    window.addEventListener('mousemove', (e) => {
+      if (document.pointerLockElement === canvas) {
         const sensitivity = 0.0022;
-        playerState.yaw -= e.movementX * sensitivity;
-        playerState.pitch -= e.movementY * sensitivity;
-        playerState.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, playerState.pitch));
-      });
-
-      document.addEventListener('keydown', (e) => {
-        if (document.activeElement.tagName === 'INPUT') return;
-        const k = e.key.toLowerCase();
-        if (k === 'z' || k === 'w' || e.key === 'ArrowUp') keys.w = true;
-        if (k === 's' || e.key === 'ArrowDown') keys.s = true;
-        if (k === 'q' || k === 'a' || e.key === 'ArrowLeft') keys.a = true;
-        if (k === 'd' || e.key === 'ArrowRight') keys.d = true;
-        if (e.code === 'Space') keys.space = true;
-
-        if (e.key === 'Tab' && roomData && roomData.status === 'playing') {
-          e.preventDefault();
-          document.getElementById('scoreboard-overlay').classList.toggle('hidden');
-        }
-
-        // Raccourcis Pouvoirs (1, 2, 3 ou E)
-        if (roomData && roomData.status === 'playing') {
-          if (e.key === '1' || e.key === '&') triggerPower(1);
-          if (e.key === '2' || e.key === 'é') triggerPower(2);
-          if (e.key === '3' || e.key === '"') triggerPower(3);
-          if (k === 'e') triggerPower(1);
-        }
-      });
-
-      document.addEventListener('keyup', (e) => {
-        const k = e.key.toLowerCase();
-        if (k === 'z' || k === 'w' || e.key === 'ArrowUp') keys.w = false;
-        if (k === 's' || e.key === 'ArrowDown') keys.s = false;
-        if (k === 'q' || k === 'a' || e.key === 'ArrowLeft') keys.a = false;
-        if (k === 'd' || e.key === 'ArrowRight') keys.d = false;
-        if (e.code === 'Space') keys.space = false;
-      });
-
-      // Détection tactile pour afficher les boutons mobiles
-      if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
-        document.getElementById('mobile-controls').classList.remove('hidden');
-        const bindTouch = (id, prop) => {
-          const btn = document.getElementById(id);
-          btn.addEventListener('touchstart', (e) => { e.preventDefault(); keys[prop] = true; });
-          btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[prop] = false; });
-        };
-        bindTouch('mob-up', 'w');
-        bindTouch('mob-down', 's');
-        bindTouch('mob-left', 'a');
-        bindTouch('mob-right', 'd');
-        bindTouch('mob-jump', 'space');
-        document.getElementById('mob-turn-left').addEventListener('touchstart', (e) => { e.preventDefault(); playerState.yaw += 0.35; });
-        document.getElementById('mob-turn-right').addEventListener('touchstart', (e) => { e.preventDefault(); playerState.yaw -= 0.35; });
+        yaw -= e.movementX * sensitivity;
+        pitch -= e.movementY * sensitivity;
+        pitch = Math.max(-Math.PI / 2 + 0.08, Math.min(Math.PI / 2 - 0.08, pitch));
       }
-    }
+    });
 
-    // -------------------------------------------------------------------------
-    // 6. GESTION DES SALLES MULTIJOUEURS (CRÉER, REJOINDRE, LOBBY)
-    // -------------------------------------------------------------------------
-    async function createRoom() {
-      if (!firebaseReady) return showToast("Connexion au serveur en cours...", "amber");
-      await ensureAudio();
-      const pseudo = getPseudo();
-      const roomCode = Math.random().toString(36).substring(2, 6).toUpperCase();
-      const roomId = `room_${Date.now()}_${roomCode}`;
+    // Joystick tactile mobile
+    let touchMoveX = 0;
+    let touchMoveZ = 0;
+    const touchPad = document.getElementById('touch-pad');
+    const touchKnob = document.getElementById('touch-knob');
 
-      const initialRoom = {
-        code: roomCode,
-        hostId: currentUser.uid,
-        hostName: pseudo,
-        status: 'waiting', // waiting | playing | round_end | finished
-        settings: {
-          maxRounds: 3,
-          powersEnabled: true
-        },
-        currentRound: 1,
-        roundStartTime: 0,
-        wolfId: null,
-        events: [],
-        players: {
-          [currentUser.uid]: {
-            uid: currentUser.uid,
-            pseudo: pseudo,
-            isBot: false,
-            score: 0,
-            alive: true,
-            x: 0,
-            y: 1.7,
-            z: 8,
-            yaw: 0,
-            invisibleUntil: 0,
-            powersCountThisRound: 0
+    if (touchPad && touchKnob) {
+      let activeTouchId = null;
+
+      touchPad.addEventListener('touchstart', (e) => {
+        const t = e.changedTouches[0];
+        activeTouchId = t.identifier;
+      }, { passive: true });
+
+      touchPad.addEventListener('touchmove', (e) => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (t.identifier !== activeTouchId) continue;
+          const rect = touchPad.getBoundingClientRect();
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          const maxR = rect.width * 0.42;
+          let dx = t.clientX - cx;
+          let dy = t.clientY - cy;
+          const dist = Math.hypot(dx, dy);
+          if (dist > maxR) {
+            dx = (dx / dist) * maxR;
+            dy = (dy / dist) * maxR;
           }
+          touchKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+          touchMoveX = dx / maxR;
+          touchMoveZ = dy / maxR;
         }
+      }, { passive: true });
+
+      const resetTouch = () => {
+        activeTouchId = null;
+        touchMoveX = 0;
+        touchMoveZ = 0;
+        touchKnob.style.transform = 'translate(0px, 0px)';
       };
 
-      try {
-        await setDoc(getRoomDoc(roomId), initialRoom);
-        joinRoomById(roomId);
-      } catch (e) {
-        console.error(e);
-        showToast("Impossible de créer la salle.", "red");
-      }
+      touchPad.addEventListener('touchend', resetTouch);
+      touchPad.addEventListener('touchcancel', resetTouch);
     }
 
-    async function loadRoomsList() {
-      if (!firebaseReady) return;
-      const listEl = document.getElementById('rooms-list');
-      listEl.innerHTML = `<div class="text-center text-slate-400 py-10">Recherche des parties en cours...</div>`;
+    function clampToMap(v) {
+      return Math.max(-MAP_HALF_SIZE + 1.2, Math.min(MAP_HALF_SIZE - 1.2, v));
+    }
 
-      try {
-        const snap = await getDocs(getRoomsCollection());
-        const rooms = [];
-        snap.forEach(docSnap => {
-          const data = docSnap.data();
-          if (data.status === 'waiting') {
-            rooms.push({ id: docSnap.id, ...data });
-          }
-        });
+    function resolveWorldCollisions(x, z, radius = 0.65) {
+      let rx = clampToMap(x);
+      let rz = clampToMap(z);
 
-        if (rooms.length === 0) {
-          listEl.innerHTML = `
-            <div class="text-center py-12 bg-slate-900/50 rounded-2xl border border-slate-800">
-              <div class="text-4xl mb-2">🏜️</div>
-              <p class="text-slate-300 font-semibold">Aucune partie en attente</p>
-              <p class="text-slate-500 text-xs mt-1">Crée la tienne depuis le menu principal !</p>
-            </div>`;
-          return;
+      for (let i = 0; i < solidCircles.length; i++) {
+        const c = solidCircles[i];
+        const dx = rx - c.x;
+        const dz = rz - c.z;
+        const dist = Math.hypot(dx, dz);
+        const minDist = radius + c.r;
+        if (dist < minDist && dist > 0.0001) {
+          const push = (minDist - dist) / dist;
+          rx += dx * push;
+          rz += dz * push;
         }
-
-        listEl.innerHTML = '';
-        rooms.forEach(r => {
-          const pCount = Object.keys(r.players || {}).length;
-          const card = document.createElement('div');
-          card.className = "bg-slate-900/85 border border-slate-700/80 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 hover:border-amber-400/50 transition";
-          card.innerHTML = `
-            <div>
-              <div class="flex items-center gap-2">
-                <span class="font-bold text-white text-base">Salon de ${r.hostName}</span>
-                <span class="px-2 py-0.5 rounded bg-slate-800 text-amber-300 font-mono text-xs">#${r.code}</span>
-              </div>
-              <div class="flex items-center gap-3 text-xs text-slate-400 mt-1">
-                <span>👥 ${pCount} joueur(s)</span>
-                <span>🔄 ${r.settings.maxRounds} round(s)</span>
-                <span>✨ Atouts : ${r.settings.powersEnabled ? 'Oui' : 'Non'}</span>
-              </div>
-            </div>
-            <button class="btn-primary px-5 py-2.5 rounded-xl font-game font-bold text-sm text-slate-950 cursor-pointer">
-              Rejoindre →
-            </button>
-          `;
-          card.querySelector('button').addEventListener('click', () => joinRoomById(r.id));
-          listEl.appendChild(card);
-        });
-      } catch (e) {
-        console.error(e);
-        listEl.innerHTML = `<div class="text-center text-rose-400 py-8">Erreur lors du chargement des salons.</div>`;
       }
+
+      for (let i = 0; i < solidBoxes.length; i++) {
+        const b = solidBoxes[i];
+        const closestX = Math.max(b.minX, Math.min(rx, b.maxX));
+        const closestZ = Math.max(b.minZ, Math.min(rz, b.maxZ));
+        const dx = rx - closestX;
+        const dz = rz - closestZ;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < radius * radius) {
+          const dist = Math.sqrt(distSq) || 0.01;
+          const overlap = radius - dist;
+          rx += (dx / dist) * overlap;
+          rz += (dz / dist) * overlap;
+        }
+      }
+
+      return { x: rx, z: rz };
     }
 
-    async function joinRoomById(roomId) {
-      await ensureAudio();
-      const pseudo = getPseudo();
-      const ref = getRoomDoc(roomId);
-      const snap = await getDoc(ref);
-      if (!snap.exists()) {
-        showToast("Cette salle n'existe plus.", "red");
+    function computeCurrentSpeed() {
+      const room = state.currentRoom;
+      const now = Date.now();
+      let baseSpeed = 6.2;
+
+      if (state.role === 'wolf' && room?.roundState?.phase === 'hunting') {
+        const elapsedHuntSec = (now - room.roundState.phaseStartAt) / 1000;
+        if (elapsedHuntSec >= NORMAL_HUNT_SECONDS) {
+          baseSpeed *= 2.0; // Speed x2 pendant les 20 dernières secondes
+        }
+      }
+
+      if (now < state.activeEffects.speedBoostUntil) {
+        baseSpeed *= state.activeEffects.speedMultiplier || 1.5;
+      } else {
+        state.activeEffects.speedMultiplier = 1;
+      }
+
+      return baseSpeed;
+    }
+
+    function updatePlayerMovement(dt) {
+      const room = state.currentRoom;
+      if (!room || room.status !== 'playing') return;
+
+      const phase = room.roundState?.phase;
+      // Le Loup ne peut pas bouger pendant son écran noir de 10s
+      if (state.role === 'wolf' && phase === 'wolf_blind') {
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y = yaw;
+        camera.rotation.x = pitch;
         return;
       }
 
-      const data = snap.data();
-      if (!data.players[currentUser.uid]) {
-        await updateDoc(ref, {
-          [`players.${currentUser.uid}`]: {
-            uid: currentUser.uid,
-            pseudo: pseudo,
-            isBot: false,
-            score: 0,
-            alive: true,
-            x: (Math.random() - 0.5) * 14,
-            y: 1.7,
-            z: (Math.random() - 0.5) * 14,
-            yaw: 0,
-            invisibleUntil: 0,
-            powersCountThisRound: 0
-          }
-        });
+      if (phase !== 'hunting') return;
+
+      let forward = touchMoveZ;
+      let right = touchMoveX;
+
+      if (keys['KeyW'] || keys['ArrowUp']) forward -= 1;
+      if (keys['KeyS'] || keys['ArrowDown']) forward += 1;
+      if (keys['KeyD'] || keys['ArrowRight']) right += 1;
+      if (keys['KeyA'] || keys['ArrowLeft']) right -= 1;
+
+      const len = Math.hypot(forward, right);
+      if (len > 1) {
+        forward /= len;
+        right /= len;
       }
 
-      currentRoomId = roomId;
-      subscribeToRoom(roomId);
-      switchView('view-lobby');
-    }
+      const sinY = Math.sin(yaw);
+      const cosY = Math.cos(yaw);
 
-    let lastSeenEventCount = 0;
+      const moveX = (right * cosY + forward * sinY);
+      const moveZ = (-right * sinY + forward * cosY);
 
-    function subscribeToRoom(roomId) {
-      if (roomUnsubscribe) roomUnsubscribe();
-      roomUnsubscribe = onSnapshot(getRoomDoc(roomId), (docSnap) => {
-        if (!docSnap.exists()) {
-          showToast("La salle a été fermée par l'hôte.", "red");
-          leaveRoomCleanup();
-          return;
-        }
+      const speed = computeCurrentSpeed();
+      const nextX = camera.position.x + moveX * speed * dt;
+      const nextZ = camera.position.z + moveZ * speed * dt;
 
-        const prevStatus = roomData ? roomData.status : null;
-        const prevRound = roomData ? roomData.currentRound : 0;
-        roomData = docSnap.data();
-        isHost = roomData.hostId === currentUser.uid;
+      const resolved = resolveWorldCollisions(nextX, nextZ, 0.65);
+      camera.position.x = resolved.x;
+      camera.position.z = resolved.z;
 
-        // Afficher les nouveaux événements dans le flux en direct
-        const evs = roomData.events || [];
-        if (evs.length > lastSeenEventCount) {
-          for (let i = lastSeenEventCount; i < evs.length; i++) {
-            pushEventFeed(evs[i].text, evs[i].type);
-            // Si le joueur local est la cible d'un "Pouf !" (échange de place avec le Loup)
-            if (evs[i].type === 'pouf' && evs[i].wolfId === currentUser.uid) {
-              playerState.x = evs[i].newWolfX;
-              playerState.z = evs[i].newWolfZ;
-              triggerScreenFlash('flash-pouf');
-              playSound('pouf');
-            }
-          }
-          lastSeenEventCount = evs.length;
-        }
-
-        if (roomData.status === 'waiting') {
-          switchView('view-lobby');
-          renderLobbyUI();
-        } else if (roomData.status === 'playing') {
-          switchView('view-hud');
-          if (prevStatus !== 'playing' || prevRound !== roomData.currentRound) {
-            onRoundStarted();
-          }
-          updateHUDPlayersInfo();
-        } else if (roomData.status === 'round_end' || roomData.status === 'finished') {
-          if (document.pointerLockElement) document.exitPointerLock();
-          document.getElementById('wolf-blind-overlay').classList.add('hidden');
-          switchView('view-round-end');
-          renderRoundEndUI();
-        }
-      }, (err) => {
-        console.error("Erreur snapshot salle:", err);
-      });
-    }
-
-    function renderLobbyUI() {
-      if (!roomData) return;
-      document.getElementById('lobby-room-title').textContent = `Salon de ${roomData.hostName}`;
-      document.getElementById('lobby-code-badge').textContent = `#${roomData.code}`;
-
-      const players = Object.values(roomData.players || {});
-      document.getElementById('lobby-player-count').textContent = players.length;
-
-      const listEl = document.getElementById('lobby-players-list');
-      listEl.innerHTML = '';
-      players.forEach(p => {
-        const row = document.createElement('div');
-        row.className = "flex items-center justify-between bg-slate-800/80 px-3.5 py-2.5 rounded-xl border border-slate-700/70";
-        row.innerHTML = `
-          <div class="flex items-center gap-2.5">
-            <span class="text-lg">${p.isBot ? '🤖' : '🧑'}</span>
-            <span class="font-semibold text-sm text-white">${p.pseudo}</span>
-            ${p.uid === roomData.hostId ? '<span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">HÔTE</span>' : ''}
-          </div>
-          <span class="text-xs text-emerald-400 font-medium">Prêt</span>
-        `;
-        listEl.appendChild(row);
-      });
-
-      // Paramètres
-      const roundsSlider = document.getElementById('setting-rounds');
-      const roundsVal = document.getElementById('setting-rounds-val');
-      roundsSlider.value = roomData.settings.maxRounds;
-      roundsVal.textContent = roomData.settings.maxRounds;
-      roundsSlider.disabled = !isHost;
-
-      const btnYes = document.getElementById('btn-powers-yes');
-      const btnNo = document.getElementById('btn-powers-no');
-      if (roomData.settings.powersEnabled) {
-        btnYes.className = "py-2.5 px-3 rounded-xl font-semibold text-sm border transition cursor-pointer bg-emerald-500/20 border-emerald-500 text-emerald-300";
-        btnNo.className = "py-2.5 px-3 rounded-xl font-semibold text-sm border transition cursor-pointer bg-slate-800/80 border-slate-700 text-slate-400";
-      } else {
-        btnYes.className = "py-2.5 px-3 rounded-xl font-semibold text-sm border transition cursor-pointer bg-slate-800/80 border-slate-700 text-slate-400";
-        btnNo.className = "py-2.5 px-3 rounded-xl font-semibold text-sm border transition cursor-pointer bg-rose-500/20 border-rose-500 text-rose-300";
+      // Gravité et saut
+      velY -= 20 * dt;
+      camera.position.y += velY * dt;
+      if (camera.position.y <= 1.7) {
+        camera.position.y = 1.7;
+        velY = 0;
+        isGrounded = true;
       }
 
-      document.getElementById('host-controls').classList.toggle('hidden', !isHost);
-      document.getElementById('btn-add-bot').classList.toggle('hidden', !isHost);
-      document.getElementById('guest-wait-msg').classList.toggle('hidden', isHost);
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y = yaw;
+      camera.rotation.x = pitch;
 
-      const startBtn = document.getElementById('btn-start-game');
-      if (players.length >= 2) {
-        startBtn.disabled = false;
-        startBtn.textContent = `🚀 Lancer la partie (${players.length} joueurs)`;
-      } else {
-        startBtn.disabled = true;
-        startBtn.textContent = `🚀 Lancer la partie (Min. 2 joueurs)`;
-      }
+      syncPlayerStateToRoom(false);
     }
 
-    async function addBotToLobby() {
-      if (!isHost || !currentRoomId) return;
-      const botId = `bot_${Math.floor(1000 + Math.random() * 9000)}`;
-      const botNames = ["Bot_Renard", "Bot_Bûcheron", "Bot_Lutin", "Bot_Voyageur"];
-      const name = botNames[Math.floor(Math.random() * botNames.length)];
-      await updateDoc(getRoomDoc(currentRoomId), {
-        [`players.${botId}`]: {
-          uid: botId,
-          pseudo: name,
-          isBot: true,
-          score: 0,
-          alive: true,
-          x: (Math.random() - 0.5) * 20,
-          y: 1.7,
-          z: (Math.random() - 0.5) * 20,
-          yaw: 0,
-          invisibleUntil: 0,
-          powersCountThisRound: 0
-        }
-      });
-    }
+    // -----------------------------------------------------------------------
+    // 13. BOUCLE D'ANIMATION PRINCIPALE & ÉVÉNEMENTS UI
+    // -----------------------------------------------------------------------
+    let prevTime = performance.now();
 
-    // -------------------------------------------------------------------------
-    // 7. DÉROULEMENT D'UNE MANCHE, RÔLES, POUVOIRS & COLLISIONS
-    // -------------------------------------------------------------------------
-    async function startNewRound(roundNum) {
-      if (!isHost || !roomData) return;
-      const playerIds = Object.keys(roomData.players);
-      const chosenWolfId = playerIds[Math.floor(Math.random() * playerIds.length)];
+    function animateLoop(now) {
+      requestAnimationFrame(animateLoop);
+      const dt = Math.min(0.05, (now - prevTime) / 1000);
+      prevTime = now;
 
-      const updates = {
-        status: 'playing',
-        currentRound: roundNum,
-        roundStartTime: Date.now(),
-        wolfId: chosenWolfId,
-        events: []
-      };
-
-      // Réinitialiser tous les joueurs pour la manche
-      playerIds.forEach((uid, idx) => {
-        const angle = (idx / playerIds.length) * Math.PI * 2;
-        const spawnX = uid === chosenWolfId ? 0 : Math.cos(angle) * 14;
-        const spawnZ = uid === chosenWolfId ? 0 : Math.sin(angle) * 14;
-        updates[`players.${uid}.alive`] = true;
-        updates[`players.${uid}.x`] = spawnX;
-        updates[`players.${uid}.y`] = 1.7;
-        updates[`players.${uid}.z`] = spawnZ;
-        updates[`players.${uid}.invisibleUntil`] = 0;
-        updates[`players.${uid}.powersCountThisRound`] = 0;
-      });
-
-      roundProcessedLock = false;
-      await updateDoc(getRoomDoc(currentRoomId), updates);
-    }
-
-    function onRoundStarted() {
-      roundProcessedLock = false;
-      lastSeenEventCount = 0;
-      document.getElementById('event-feed').innerHTML = '';
-      clearAllRemoteAvatars();
-
-      const me = roomData.players[currentUser.uid];
-      if (me) {
-        playerState.x = me.x;
-        playerState.y = 1.7;
-        playerState.z = me.z;
-        playerState.vy = 0;
-      }
-      playerState.invisibleUntil = 0;
-      playerState.speedBoostUntil = 0;
-      playerState.speedBoostMult = 1;
-      playerState.omniscienceUntil = 0;
-      playerState.powersUsed = { inv: 0, run: 0, pouf: 0, omni: 0 };
-
-      const amIWolf = roomData.wolfId === currentUser.uid;
-      const roleEl = document.getElementById('hud-role');
-      roleEl.textContent = amIWolf ? '🐺 Loup' : '🏡 Villageois';
-      roleEl.className = amIWolf
-        ? 'font-game text-lg sm:text-xl font-bold text-rose-400'
-        : 'font-game text-lg sm:text-xl font-bold text-emerald-400';
-
-      document.getElementById('hud-round').textContent = `${roomData.currentRound} / ${roomData.settings.maxRounds}`;
-      document.getElementById('pointer-lock-banner').classList.toggle('hidden', isPointerLocked);
-
-      renderPowersHUD();
-      playSound('run');
-
-      // Démarrer l'IA des bots si l'utilisateur est l'hôte
-      if (isHost) {
-        startBotAI();
-      }
-    }
-
-    function renderPowersHUD() {
-      const container = document.getElementById('hud-powers-container');
-      container.innerHTML = '';
-
-      if (!roomData || !roomData.settings.powersEnabled) return;
-      const me = roomData.players[currentUser.uid];
-      if (!me || !me.alive) return;
-
-      const amIWolf = roomData.wolfId === currentUser.uid;
-
-      if (!amIWolf) {
-        // 3 Pouvoirs des Villageois
-        const invLeft = 1 - playerState.powersUsed.inv;
-        const runLeft = 2 - playerState.powersUsed.run;
-        const poufLeft = 2 - playerState.powersUsed.pouf;
-
-        container.innerHTML = `
-          <button onclick="window._triggerPower(1)" class="pointer-events-auto glass-panel px-4 py-2.5 rounded-2xl flex items-center gap-2.5 border ${invLeft > 0 ? 'border-cyan-400/50 hover:bg-slate-800' : 'opacity-40 border-slate-700'} transition cursor-pointer">
-            <span class="px-2 py-0.5 rounded bg-slate-800 text-xs font-bold text-cyan-300">1</span>
-            <div class="text-left">
-              <div class="text-xs font-bold text-white">👻 Invisibilité</div>
-              <div class="text-[10px] text-slate-400">7s + Speed ×2 (${invLeft}/1)</div>
-            </div>
-          </button>
-          <button onclick="window._triggerPower(2)" class="pointer-events-auto glass-panel px-4 py-2.5 rounded-2xl flex items-center gap-2.5 border ${runLeft > 0 ? 'border-amber-400/50 hover:bg-slate-800' : 'opacity-40 border-slate-700'} transition cursor-pointer">
-            <span class="px-2 py-0.5 rounded bg-slate-800 text-xs font-bold text-amber-300">2</span>
-            <div class="text-left">
-              <div class="text-xs font-bold text-white">⚡ Run !</div>
-              <div class="text-[10px] text-slate-400">Speed ×2.5 (${runLeft}/2)</div>
-            </div>
-          </button>
-          <button onclick="window._triggerPower(3)" class="pointer-events-auto glass-panel px-4 py-2.5 rounded-2xl flex items-center gap-2.5 border ${poufLeft > 0 ? 'border-purple-400/50 hover:bg-slate-800' : 'opacity-40 border-slate-700'} transition cursor-pointer">
-            <span class="px-2 py-0.5 rounded bg-slate-800 text-xs font-bold text-purple-300">3</span>
-            <div class="text-left">
-              <div class="text-xs font-bold text-white">🌀 Pouf !</div>
-              <div class="text-[10px] text-slate-400">Échange Loup (${poufLeft}/2)</div>
-            </div>
-          </button>
-        `;
-      } else {
-        // Pouvoir du Loup : Omniscience
-        const omniLeft = 2 - playerState.powersUsed.omni;
-        container.innerHTML = `
-          <button onclick="window._triggerPower(1)" class="pointer-events-auto glass-panel px-5 py-3 rounded-2xl flex items-center gap-3 border ${omniLeft > 0 ? 'border-rose-500/60 hover:bg-slate-800' : 'opacity-40 border-slate-700'} transition cursor-pointer">
-            <span class="px-2.5 py-0.5 rounded bg-rose-950 text-xs font-bold text-rose-300">1 / E</span>
-            <div class="text-left">
-              <div class="text-sm font-bold text-white">👁️ Omniscience</div>
-              <div class="text-[11px] text-slate-300">Localise les villageois + Speed ×1.5 (3s) • (${omniLeft}/2)</div>
-            </div>
-          </button>
-        `;
-      }
-    }
-
-    window._triggerPower = (slot) => triggerPower(slot);
-
-    async function triggerPower(slot) {
-      if (!roomData || roomData.status !== 'playing' || !roomData.settings.powersEnabled) return;
-      const me = roomData.players[currentUser.uid];
-      if (!me || !me.alive) return;
-
-      const now = Date.now();
-      const elapsed = (now - roomData.roundStartTime) / 1000;
-      const amIWolf = roomData.wolfId === currentUser.uid;
-
-      // Le Loup ne peut pas utiliser son pouvoir pendant ses 10s d'écran noir
-      if (amIWolf && elapsed < 10) return;
-
-      if (!amIWolf) {
-        if (slot === 1 && playerState.powersUsed.inv < 1) {
-          playerState.powersUsed.inv++;
-          playerState.invisibleUntil = now + 7000;
-          playerState.speedBoostUntil = now + 7000;
-          playerState.speedBoostMult = 2.0;
-          playSound('power');
-          showToast("👻 Invisibilité activée pendant 7s (Speed ×2) !", "green");
-          renderPowersHUD();
-          await updateDoc(getRoomDoc(currentRoomId), {
-            [`players.${currentUser.uid}.invisibleUntil`]: playerState.invisibleUntil,
-            [`players.${currentUser.uid}.powersCountThisRound`]: increment(1)
-          });
-        } else if (slot === 2 && playerState.powersUsed.run < 2) {
-          playerState.powersUsed.run++;
-          playerState.speedBoostUntil = now + 4000;
-          playerState.speedBoostMult = 2.5;
-          playSound('power');
-          showToast("⚡ Run ! Vitesse ×2.5 pendant 4s !", "amber");
-          renderPowersHUD();
-          await updateDoc(getRoomDoc(currentRoomId), {
-            [`players.${currentUser.uid}.powersCountThisRound`]: increment(1)
-          });
-        } else if (slot === 3 && playerState.powersUsed.pouf < 2) {
-          const wolf = roomData.players[roomData.wolfId];
-          if (!wolf) return;
-          playerState.powersUsed.pouf++;
-
-          const oldMyX = playerState.x;
-          const oldMyZ = playerState.z;
-          const wolfX = wolf.x;
-          const wolfZ = wolf.z;
-
-          // Téléportation locale instantanée à la position du Loup
-          playerState.x = wolfX;
-          playerState.z = wolfZ;
-          triggerScreenFlash('flash-pouf');
-          playSound('pouf');
-          showToast("🌀 Pouf ! Échange de position avec le Loup !", "amber");
-          renderPowersHUD();
-
-          await updateDoc(getRoomDoc(currentRoomId), {
-            [`players.${currentUser.uid}.x`]: wolfX,
-            [`players.${currentUser.uid}.z`]: wolfZ,
-            [`players.${currentUser.uid}.powersCountThisRound`]: increment(1),
-            [`players.${roomData.wolfId}.x`]: oldMyX,
-            [`players.${roomData.wolfId}.z`]: oldMyZ,
-            events: arrayUnion({
-              type: 'pouf',
-              text: `🌀 ${me.pseudo} a fait POUF ! Échange de place avec le Loup !`,
-              wolfId: roomData.wolfId,
-              newWolfX: oldMyX,
-              newWolfZ: oldMyZ,
-              ts: now
-            })
-          });
-        }
-      } else {
-        // Loup : Omniscience
-        if (slot === 1 && playerState.powersUsed.omni < 2) {
-          playerState.powersUsed.omni++;
-          playerState.omniscienceUntil = now + 3000;
-          playerState.speedBoostUntil = now + 3000;
-          playerState.speedBoostMult = 1.5;
-          playSound('power');
-          showToast("👁️ Omniscience ! Direction des villageois révélée + Speed ×1.5 !", "red");
-          renderPowersHUD();
-        }
-      }
-    }
-
-    function triggerScreenFlash(cls) {
-      const fx = document.getElementById('screen-fx');
-      fx.classList.remove('flash-pouf');
-      void fx.offsetWidth;
-      fx.classList.add(cls);
-    }
-
-    function pushEventFeed(text, type) {
-      const feed = document.getElementById('event-feed');
-      const item = document.createElement('div');
-      const color = type === 'catch' ? 'border-rose-500/60 text-rose-200'
-        : type === 'pouf' ? 'border-purple-500/60 text-purple-200'
-        : 'border-amber-500/60 text-amber-200';
-      item.className = `glass-panel px-3.5 py-2 rounded-xl text-xs font-semibold border ${color}`;
-      item.textContent = text;
-      feed.appendChild(item);
-      setTimeout(() => item.remove(), 5000);
-    }
-
-    function updateHUDPlayersInfo() {
-      if (!roomData) return;
-      const players = Object.values(roomData.players || {});
-      const aliveVillagers = players.filter(p => p.uid !== roomData.wolfId && p.alive);
-      document.getElementById('hud-alive-count').innerHTML =
-        `Villageois en vie : <span class="text-emerald-400 font-bold">${aliveVillagers.length}</span>`;
-
-      // Mise à jour du tableau des scores (Tab)
-      const sorted = [...players].sort((a, b) => b.score - a.score);
-      const sb = document.getElementById('scoreboard-rows');
-      sb.innerHTML = sorted.map((p, i) => `
-        <div class="flex items-center justify-between bg-slate-900/80 px-4 py-2.5 rounded-xl border border-slate-800">
-          <div class="flex items-center gap-2.5">
-            <span class="font-bold text-amber-400 w-5">#${i + 1}</span>
-            <span class="font-semibold text-white">${p.pseudo}</span>
-            <span class="text-xs px-2 py-0.5 rounded ${p.uid === roomData.wolfId ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">
-              ${p.uid === roomData.wolfId ? '🐺 Loup' : (p.alive ? '🏡 Caché' : '👻 Attrapé')}
-            </span>
-          </div>
-          <span class="font-game font-bold text-lg text-amber-300">${p.score} pts</span>
-        </div>
-      `).join('');
-    }
-
-    // -------------------------------------------------------------------------
-    // 8. INTELLIGENCE ARTIFICIELLE DES BOTS (POUR TESTER SEUL OU COMPLÉTER)
-    // -------------------------------------------------------------------------
-    function startBotAI() {
-      if (botInterval) clearInterval(botInterval);
-      botInterval = setInterval(async () => {
-        if (!isHost || !roomData || roomData.status !== 'playing') {
-          clearInterval(botInterval);
-          return;
-        }
-        const now = Date.now();
-        const elapsed = (now - roomData.roundStartTime) / 1000;
-        const players = roomData.players;
-        const wolf = players[roomData.wolfId];
-        if (!wolf) return;
-
-        const updates = {};
-        let hasBotChanges = false;
-
-        Object.values(players).forEach(p => {
-          if (!p.isBot || !p.alive) return;
-          hasBotChanges = true;
-
-          if (p.uid === roomData.wolfId) {
-            // Bot Loup attend 10s puis chasse le villageois visible le plus proche
-            if (elapsed < 10) return;
-            const targets = Object.values(players).filter(v => v.uid !== p.uid && v.alive && (v.invisibleUntil || 0) < now);
-            if (targets.length > 0) {
-              targets.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
-              const t = targets[0];
-              const angle = Math.atan2(t.z - p.z, t.x - p.x);
-              const speedMult = elapsed > 70 ? 2.0 : 1.0;
-              const step = 0.85 * speedMult;
-              updates[`players.${p.uid}.x`] = Math.max(-74, Math.min(74, p.x + Math.cos(angle) * step));
-              updates[`players.${p.uid}.z`] = Math.max(-74, Math.min(74, p.z + Math.sin(angle) * step));
-              updates[`players.${p.uid}.yaw`] = -angle - Math.PI / 2;
-            }
-          } else {
-            // Bot Villageois fuit le Loup
-            const distWolf = Math.hypot(wolf.x - p.x, wolf.z - p.z);
-            let moveAngle = (now / 2500 + p.pseudo.length) % (Math.PI * 2);
-            if (distWolf < 28) {
-              moveAngle = Math.atan2(p.z - wolf.z, p.x - wolf.x);
-            }
-            const step = 0.65;
-            updates[`players.${p.uid}.x`] = Math.max(-74, Math.min(74, p.x + Math.cos(moveAngle) * step));
-            updates[`players.${p.uid}.z`] = Math.max(-74, Math.min(74, p.z + Math.sin(moveAngle) * step));
-            updates[`players.${p.uid}.yaw`] = -moveAngle - Math.PI / 2;
-          }
-        });
-
-        if (hasBotChanges) {
-          await updateDoc(getRoomDoc(currentRoomId), updates);
-        }
-      }, 220);
-    }
-
-    // -------------------------------------------------------------------------
-    // 9. FIN DE MANCHE & CALCUL DES POINTS
-    // -------------------------------------------------------------------------
-    async function finalizeCurrentRound() {
-      if (!isHost || roundProcessedLock || !roomData) return;
-      roundProcessedLock = true;
-
-      const players = roomData.players;
-      const updates = {};
-
-      // Chaque villageois encore en vie gagne 20 pts - 2 pts par pouvoir utilisé
-      Object.values(players).forEach(p => {
-        if (p.uid !== roomData.wolfId && p.alive) {
-          const used = p.powersCountThisRound || 0;
-          const gained = Math.max(0, 20 - (used * 2));
-          updates[`players.${p.uid}.score`] = (p.score || 0) + gained;
-        }
-      });
-
-      const isFinalRound = roomData.currentRound >= roomData.settings.maxRounds;
-      updates.status = isFinalRound ? 'finished' : 'round_end';
-
-      await updateDoc(getRoomDoc(currentRoomId), updates);
-
-      // Si ce n'est pas le dernier round, lancer le suivant après 6 secondes
-      if (!isFinalRound) {
-        setTimeout(() => {
-          if (isHost && roomData && roomData.status === 'round_end') {
-            startNewRound(roomData.currentRound + 1);
-          }
-        }, 6000);
-      }
-    }
-
-    function renderRoundEndUI() {
-      if (!roomData) return;
-      const isFinished = roomData.status === 'finished';
-      document.getElementById('round-end-badge').textContent = isFinished
-        ? '🏆 Partie Terminée - Podium Final'
-        : `Fin de la Manche ${roomData.currentRound} / ${roomData.settings.maxRounds}`;
-      document.getElementById('round-end-title').textContent = isFinished
-        ? 'Classement Final !'
-        : 'Résultats de la manche';
-      document.getElementById('round-end-desc').textContent = isFinished
-        ? 'Bravo à tous les joueurs ! Voici le podium de la partie :'
-        : 'Les villageois survivants ont reçu +20 pts (-2 pts par pouvoir utilisé).';
-
-      const players = Object.values(roomData.players || {}).sort((a, b) => b.score - a.score);
-      const container = document.getElementById('round-end-scores');
-      container.innerHTML = players.map((p, idx) => {
-        const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
-        return `
-          <div class="flex items-center justify-between bg-slate-900/90 px-4 py-3 rounded-2xl border ${idx === 0 ? 'border-amber-400/60' : 'border-slate-800'}">
-            <div class="flex items-center gap-3">
-              <span class="text-xl font-bold">${medal}</span>
-              <div>
-                <div class="font-bold text-white text-sm">${p.pseudo}</div>
-                <div class="text-[11px] text-slate-400">${p.uid === roomData.wolfId ? 'Était le Loup' : (p.alive ? 'A survécu !' : 'Attrapé')}</div>
-              </div>
-            </div>
-            <div class="font-game text-xl font-bold text-amber-400">${p.score} pts</div>
-          </div>
-        `;
-      }).join('');
-
-      document.getElementById('round-end-footer').classList.toggle('hidden', isFinished);
-      document.getElementById('btn-back-to-menu-final').classList.toggle('hidden', !isFinished);
-    }
-
-    // -------------------------------------------------------------------------
-    // 10. BOUCLE D'ANIMATION 3D, DÉPLACEMENTS, COLLISIONS & SYNCHRONISATION
-    // -------------------------------------------------------------------------
-    let lastFrameTime = performance.now();
-    let lastCountdownSec = -1;
-    let sprintAlertTriggered = false;
-
-    function animate() {
-      requestAnimationFrame(animate);
-      const nowPerf = performance.now();
-      const dt = Math.min((nowPerf - lastFrameTime) / 1000, 0.1);
-      lastFrameTime = nowPerf;
-
-      // Légère ondulation de l'eau du lac
-      if (lakeMesh) {
-        lakeMesh.position.y = 0.08 + Math.sin(nowPerf * 0.002) * 0.02;
-      }
-
-      if (!roomData || roomData.status !== 'playing') {
-        // Caméra orbitale panoramique sur le menu et le lobby
-        const t = nowPerf * 0.00018;
-        camera.position.set(Math.cos(t) * 48, 22, Math.sin(t) * 48);
-        camera.lookAt(0, 2, 0);
-        renderer.render(scene, camera);
-        return;
-      }
-
-      const now = Date.now();
-      const elapsed = (now - roomData.roundStartTime) / 1000;
-      const totalDuration = 90; // 10s cachette + 60s chasse normale + 20s sprint final
-      const amIWolf = roomData.wolfId === currentUser.uid;
-      const me = roomData.players[currentUser.uid];
-
-      // 1. GESTION DU CHRONOMÈTRE & PHASES
-      const timerEl = document.getElementById('hud-timer');
-      const phaseEl = document.getElementById('hud-phase-label');
-      const blindOverlay = document.getElementById('wolf-blind-overlay');
-      const screenFx = document.getElementById('screen-fx');
-
-      if (elapsed < 10) {
-        // Phase 1 : 10 secondes de compte à rebours
-        const rem = Math.ceil(10 - elapsed);
-        timerEl.textContent = `0:${rem < 10 ? '0' + rem : rem}`;
-        phaseEl.textContent = amIWolf ? "Attends le signal..." : "Cache-toi vite !";
-        sprintAlertTriggered = false;
-        screenFx.classList.remove('pulse-danger');
-
-        if (amIWolf) {
-          blindOverlay.classList.remove('hidden');
-          document.getElementById('wolf-countdown-number').textContent = rem > 0 ? rem : "RUN !";
-          if (rem !== lastCountdownSec) {
-            lastCountdownSec = rem;
-            playSound('tick');
-          }
-        } else {
-          blindOverlay.classList.add('hidden');
-        }
-      } else {
-        // Phase 2 & 3 : Chasse (1m20 = 80s)
-        blindOverlay.classList.add('hidden');
-        const huntRemaining = Math.max(0, Math.ceil(totalDuration - elapsed));
-        const mins = Math.floor(huntRemaining / 60);
-        const secs = huntRemaining % 60;
-        timerEl.textContent = `${mins}:${secs < 10 ? '0' + secs : secs}`;
-
-        const isFinalSprint = elapsed >= 70; // 20 dernières secondes
-        if (isFinalSprint) {
-          phaseEl.textContent = "🔥 SPRINT FINAL (Loup ×2)";
-          phaseEl.className = "text-[11px] uppercase tracking-wider text-rose-400 font-bold animate-pulse";
-          screenFx.classList.add('pulse-danger');
-          if (!sprintAlertTriggered) {
-            sprintAlertTriggered = true;
-            playSound('sprint');
-            showToast("⚠️ 20 dernières secondes ! Le Loup passe en Speed ×2 !", "red");
-          }
-        } else {
-          phaseEl.textContent = "🐺 Chasse en cours";
-          phaseEl.className = "text-[11px] uppercase tracking-wider text-amber-400 font-bold";
-          screenFx.classList.remove('pulse-danger');
-        }
-
-        // Vérifier fin de manche (temps écoulé ou tous les villageois attrapés)
-        const aliveVillagers = Object.values(roomData.players).filter(p => p.uid !== roomData.wolfId && p.alive);
-        if (isHost && (elapsed >= totalDuration || aliveVillagers.length === 0)) {
-          finalizeCurrentRound();
-        }
-      }
-
-      // 2. DÉPLACEMENT DU JOUEUR LOCAL (SAUF LE LOUP PENDANT LES 10 PREMIÈRES SECONDES)
-      const canMove = !(amIWolf && elapsed < 10);
-      if (canMove) {
-        let baseSpeed = 8.5;
-        if (amIWolf) {
-          // Loup : speed * 1 pendant 60s, puis speed * 2 pendant les 20 dernières secondes
-          baseSpeed = elapsed >= 70 ? 17.0 : 8.5;
-        } else if (me && !me.alive) {
-          // Mode spectateur rapide si attrapé
-          baseSpeed = 14.0;
-        }
-
-        // Bonus vitesse d'un pouvoir actif
-        if (now < playerState.speedBoostUntil) {
-          baseSpeed *= playerState.speedBoostMult;
-        }
-
-        const forwardX = -Math.sin(playerState.yaw);
-        const forwardZ = -Math.cos(playerState.yaw);
-        const rightX = Math.cos(playerState.yaw);
-        const rightZ = -Math.sin(playerState.yaw);
-
-        let moveX = 0;
-        let moveZ = 0;
-        if (keys.w) { moveX += forwardX; moveZ += forwardZ; }
-        if (keys.s) { moveX -= forwardX; moveZ -= forwardZ; }
-        if (keys.d) { moveX += rightX; moveZ += rightZ; }
-        if (keys.a) { moveX -= rightX; moveZ -= rightZ; }
-
-        const len = Math.hypot(moveX, moveZ);
-        if (len > 0) {
-          moveX = (moveX / len) * baseSpeed * dt;
-          moveZ = (moveZ / len) * baseSpeed * dt;
-
-          // Résolution collisions glissantes sur X puis Z
-          const nextX = playerState.x + moveX;
-          if (!checkCollision(nextX, playerState.z, 0.55)) {
-            playerState.x = nextX;
-          }
-          const nextZ = playerState.z + moveZ;
-          if (!checkCollision(playerState.x, nextZ, 0.55)) {
-            playerState.z = nextZ;
-          }
-        }
-
-        // Saut & Gravité
-        if (keys.space && playerState.isGrounded) {
-          playerState.vy = 7.2;
-          playerState.isGrounded = false;
-        }
-        playerState.vy -= 19.5 * dt;
-        playerState.y += playerState.vy * dt;
-        if (playerState.y <= 1.7) {
-          playerState.y = 1.7;
-          playerState.vy = 0;
-          playerState.isGrounded = true;
-        }
-      }
-
-      // Positionner la caméra première personne
-      camera.position.set(playerState.x, playerState.y, playerState.z);
-      camera.rotation.y = playerState.yaw;
-      camera.rotation.x = playerState.pitch;
-
-      // 3. MISE À JOUR DES AVATARS 3D DES AUTRES JOUEURS & OMNISCIENCE
-      updateRemoteAvatarsAndIndicators(now, amIWolf);
-
-      // 4. DÉTECTION DE CAPTURE PAR LE LOUP (SI JE SUIS LE LOUP EN PHASE DE CHASSE)
-      if (amIWolf && elapsed >= 10) {
-        checkWolfCatch(now, elapsed);
-      }
-
-      // 5. SYNCHRONISATION POSITION VERS FIREBASE (toutes les ~110ms)
-      if (now - lastSyncTime > 110 && me) {
-        lastSyncTime = now;
-        updateDoc(getRoomDoc(currentRoomId), {
-          [`players.${currentUser.uid}.x`]: Number(playerState.x.toFixed(2)),
-          [`players.${currentUser.uid}.y`]: Number(playerState.y.toFixed(2)),
-          [`players.${currentUser.uid}.z`]: Number(playerState.z.toFixed(2)),
-          [`players.${currentUser.uid}.yaw`]: Number(playerState.yaw.toFixed(2))
-        }).catch(() => {});
-      }
-
+      updatePlayerMovement(dt);
+      updateRoundTimerAndPhases();
       renderer.render(scene, camera);
     }
 
-    function checkCollision(px, pz, radius) {
-      for (let i = 0; i < colliders.length; i++) {
-        const c = colliders[i];
-        if (px + radius > c.minX && px - radius < c.maxX &&
-            pz + radius > c.minZ && pz - radius < c.maxZ) {
-          return true;
-        }
-      }
-      return false;
-    }
-
-    function updateRemoteAvatarsAndIndicators(now, amIWolf) {
-      const players = roomData.players || {};
-      const omniContainer = document.getElementById('omniscience-indicators');
-      omniContainer.innerHTML = '';
-      const omniActive = amIWolf && now < playerState.omniscienceUntil;
-
-      Object.values(players).forEach(p => {
-        if (p.uid === currentUser.uid) return;
-        const pIsWolf = p.uid === roomData.wolfId;
-
-        let av = remoteAvatars[p.uid];
-        if (!av || av.isWolf !== pIsWolf) {
-          if (av) scene.remove(av.group);
-          av = createPlayerAvatar(p.uid, p.pseudo, pIsWolf);
-        }
-
-        // Interpolation fluide de la position
-        av.group.position.lerp(new THREE.Vector3(p.x, 0, p.z), 0.28);
-        av.group.rotation.y = p.yaw || 0;
-
-        // Visibilité : caché si mort ou si villageois invisible vu par le Loup
-        const isInvisibleToMe = amIWolf && !pIsWolf && (p.invisibleUntil || 0) > now;
-        av.group.visible = p.alive && !isInvisibleToMe;
-
-        // Indicateurs directionnels Omniscience pour le Loup
-        if (omniActive && !pIsWolf && p.alive) {
-          const dx = p.x - playerState.x;
-          const dz = p.z - playerState.z;
-          const dist = Math.round(Math.hypot(dx, dz));
-          const worldAngle = Math.atan2(-dx, -dz);
-          let relAngle = worldAngle - playerState.yaw;
-          while (relAngle > Math.PI) relAngle -= Math.PI * 2;
-          while (relAngle < -Math.PI) relAngle += Math.PI * 2;
-
-          const screenX = 50 + Math.sin(-relAngle) * 36;
-          const screenY = 50 - Math.cos(relAngle) * 32;
-
-          const badge = document.createElement('div');
-          badge.className = "fixed -translate-x-1/2 -translate-y-1/2 px-3 py-1.5 rounded-full bg-rose-600/90 border border-white text-white text-xs font-bold shadow-lg flex items-center gap-1.5";
-          badge.style.left = `${Math.max(10, Math.min(90, screenX))}%`;
-          badge.style.top = `${Math.max(15, Math.min(85, screenY))}%`;
-          badge.innerHTML = `<span>🎯 ${p.pseudo}</span><span class="text-amber-200">${dist}m</span>`;
-          omniContainer.appendChild(badge);
-        }
-      });
-    }
-
-    const catchingLock = {};
-    async function checkWolfCatch(now, elapsed) {
-      const players = roomData.players || {};
-      const ptsAwarded = elapsed < 70 ? 10 : 5; // 10 pts avant 1m, 5 pts pendant les 20s finales
-
-      for (const p of Object.values(players)) {
-        if (p.uid === currentUser.uid || !p.alive) continue;
-        if (catchingLock[p.uid]) continue;
-
-        const dist = Math.hypot(p.x - playerState.x, p.z - playerState.z);
-        if (dist <= 2.15) {
-          catchingLock[p.uid] = true;
-          playSound('catch');
-          showToast(`🐺 Tu as attrapé ${p.pseudo} (+${ptsAwarded} pts) !`, "green");
-
-          try {
-            await updateDoc(getRoomDoc(currentRoomId), {
-              [`players.${p.uid}.alive`]: false,
-              [`players.${currentUser.uid}.score`]: increment(ptsAwarded),
-              events: arrayUnion({
-                type: 'catch',
-                text: `🐺 Le Loup a attrapé ${p.pseudo} (+${ptsAwarded} pts) !`,
-                ts: now
-              })
-            });
-          } finally {
-            setTimeout(() => { delete catchingLock[p.uid]; }, 2000);
-          }
-        }
-      }
-    }
-
-    // -------------------------------------------------------------------------
-    // 11. ÉVÉNEMENTS DES BOUTONS DE NAVIGATION & LOBBY
-    // -------------------------------------------------------------------------
-    function leaveRoomCleanup() {
-      if (roomUnsubscribe) { roomUnsubscribe(); roomUnsubscribe = null; }
-      if (botInterval) { clearInterval(botInterval); botInterval = null; }
-      if (document.pointerLockElement) document.exitPointerLock();
-      document.getElementById('wolf-blind-overlay').classList.add('hidden');
-      document.getElementById('screen-fx').classList.remove('pulse-danger');
-      clearAllRemoteAvatars();
-      currentRoomId = null;
-      roomData = null;
-      switchView('view-menu');
-    }
-
-    async function leaveCurrentRoom() {
-      if (!currentRoomId || !roomData) return leaveRoomCleanup();
-      const rid = currentRoomId;
-      const wasHost = isHost;
-      const uid = currentUser.uid;
-      leaveRoomCleanup();
-
-      try {
-        if (wasHost) {
-          await deleteDoc(getRoomDoc(rid));
-        } else {
-          const snap = await getDoc(getRoomDoc(rid));
-          if (snap.exists()) {
-            const pMap = { ...snap.data().players };
-            delete pMap[uid];
-            await updateDoc(getRoomDoc(rid), { players: pMap });
-          }
-        }
-      } catch (e) {}
-    }
-
-    document.getElementById('btn-goto-create').addEventListener('click', createRoom);
-    document.getElementById('btn-goto-join').addEventListener('click', () => {
-      ensureAudio();
-      switchView('view-join');
-      loadRoomsList();
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
     });
-    document.getElementById('btn-refresh-rooms').addEventListener('click', loadRoomsList);
-    document.getElementById('btn-back-from-join').addEventListener('click', () => switchView('view-menu'));
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // Connexion des boutons de navigation
+    document.getElementById('btn-go-create').addEventListener('click', createRoom);
+    document.getElementById('btn-go-browse').addEventListener('click', () => {
+      playSound('click');
+      const pseudoInput = document.getElementById('input-pseudo').value.trim();
+      if (pseudoInput) state.pseudo = pseudoInput;
+      setScreen('browse');
+      subscribeToAllRooms();
+    });
+    document.getElementById('btn-refresh-rooms').addEventListener('click', () => {
+      playSound('click');
+      renderRoomsList();
+    });
+    document.getElementById('btn-browse-back').addEventListener('click', () => {
+      playSound('click');
+      setScreen('menu');
+    });
     document.getElementById('btn-leave-lobby').addEventListener('click', leaveCurrentRoom);
-    document.getElementById('btn-quit-match').addEventListener('click', leaveCurrentRoom);
-    document.getElementById('btn-back-to-menu-final').addEventListener('click', leaveCurrentRoom);
     document.getElementById('btn-add-bot').addEventListener('click', addBotToLobby);
-    document.getElementById('btn-toggle-scores').addEventListener('click', () => {
-      document.getElementById('scoreboard-overlay').classList.toggle('hidden');
+
+    document.getElementById('setting-rounds').addEventListener('change', (e) => {
+      playSound('click');
+      updateLobbySettings({ maxRounds: Number(e.target.value) || 3 });
     });
 
-    // Paramètres Hôte dans le lobby
-    document.getElementById('setting-rounds').addEventListener('input', async (e) => {
-      const val = parseInt(e.target.value, 10);
-      document.getElementById('setting-rounds-val').textContent = val;
-      if (isHost && currentRoomId) {
-        await updateDoc(getRoomDoc(currentRoomId), { 'settings.maxRounds': val });
-      }
+    document.getElementById('setting-perks-yes').addEventListener('click', () => {
+      playSound('click');
+      updateLobbySettings({ perksEnabled: true });
     });
 
-    document.getElementById('btn-powers-yes').addEventListener('click', async () => {
-      if (isHost && currentRoomId) {
-        await updateDoc(getRoomDoc(currentRoomId), { 'settings.powersEnabled': true });
-      }
+    document.getElementById('setting-perks-no').addEventListener('click', () => {
+      playSound('click');
+      updateLobbySettings({ perksEnabled: false });
     });
 
-    document.getElementById('btn-powers-no').addEventListener('click', async () => {
-      if (isHost && currentRoomId) {
-        await updateDoc(getRoomDoc(currentRoomId), { 'settings.powersEnabled': false });
-      }
-    });
-
-    document.getElementById('btn-start-game').addEventListener('click', () => {
-      if (isHost && roomData && Object.keys(roomData.players).length >= 2) {
-        startNewRound(1);
-      }
-    });
-
-    // -------------------------------------------------------------------------
-    // 12. DÉMARRAGE GLOBAL AU CHARGEMENT DE LA FENÊTRE
-    // -------------------------------------------------------------------------
-    function waitForThree(timeoutMs = 8000) {
-      return new Promise((resolve, reject) => {
-        if (typeof window.THREE !== 'undefined') return resolve();
-        const start = Date.now();
-        const interval = setInterval(() => {
-          if (typeof window.THREE !== 'undefined') {
-            clearInterval(interval);
-            resolve();
-          } else if (Date.now() - start > timeoutMs) {
-            clearInterval(interval);
-            reject(new Error("Impossible de charger le moteur 3D Three.js"));
-          }
-        }, 50);
-      });
-    }
-
-    window.onload = async function () {
+    document.getElementById('btn-start-match').addEventListener('click', startMatch);
+    document.getElementById('btn-quit-match').addEventListener('click', leaveCurrentRoom);
+    document.getElementById('btn-lock-pointer').addEventListener('click', () => {
       try {
-        await waitForThree();
-        init3D();
-        setupControls();
-        animate();
-      } catch (err) {
-        console.error(err);
-        showToast("Erreur de chargement du moteur 3D. Vérifie ta connexion.", "red");
+        canvas.requestPointerLock();
+      } catch (e) {}
+    });
+    document.getElementById('btn-mobile-jump').addEventListener('click', () => {
+      if (isGrounded) {
+        velY = 7.6;
+        isGrounded = false;
       }
-      await initFirebase();
-    };
+    });
+
+    // Démarrage de l'application
+    await initFirebase();
+    requestAnimationFrame(animateLoop);
   </script>
 </body>
 </html>
