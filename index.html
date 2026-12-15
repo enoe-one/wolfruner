@@ -1,1384 +1,1954 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Loup vs Villageois</title>
-    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-    
-    <!-- Firebase -->
-    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
-    
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: 'Arial', sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            min-height: 100vh;
-            overflow: hidden;
-        }
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cache-Cache 3D : Le Loup et les Villageois</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Three.js & Tone.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
 
-        #root {
-            width: 100vw;
-            height: 100vh;
-        }
-
-        .menu-container {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            height: 100vh;
-            color: white;
-        }
-
-        .title {
-            font-size: 4rem;
-            font-weight: bold;
-            margin-bottom: 3rem;
-            text-shadow: 3px 3px 6px rgba(0,0,0,0.3);
-        }
-
-        .menu-buttons {
-            display: flex;
-            flex-direction: column;
-            gap: 1.5rem;
-        }
-
-        .btn {
-            padding: 1rem 3rem;
-            font-size: 1.3rem;
-            border: none;
-            border-radius: 10px;
-            cursor: pointer;
-            transition: all 0.3s;
-            font-weight: bold;
-            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
-        }
-
-        .btn-primary {
-            background: #ff6b6b;
-            color: white;
-        }
-
-        .btn-primary:hover {
-            background: #ee5a52;
-            transform: translateY(-2px);
-            box-shadow: 0 6px 8px rgba(0,0,0,0.3);
-        }
-
-        .btn-secondary {
-            background: #4ecdc4;
-            color: white;
-        }
-
-        .btn-secondary:hover {
-            background: #45b8b0;
-            transform: translateY(-2px);
-            box-shadow: 0 6px 8px rgba(0,0,0,0.3);
-        }
-
-        .btn-back {
-            background: #95a5a6;
-            color: white;
-            padding: 0.7rem 2rem;
-            font-size: 1rem;
-        }
-
-        .lobby-container {
-            padding: 2rem;
-            max-width: 1200px;
-            margin: 0 auto;
-            color: white;
-        }
-
-        .lobby-header {
-            text-align: center;
-            margin-bottom: 2rem;
-        }
-
-        .lobby-content {
-            background: rgba(255,255,255,0.1);
-            border-radius: 15px;
-            padding: 2rem;
-            backdrop-filter: blur(10px);
-        }
-
-        .settings-grid {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 1.5rem;
-            margin-bottom: 2rem;
-        }
-
-        .setting-item {
-            display: flex;
-            flex-direction: column;
-            gap: 0.5rem;
-        }
-
-        .setting-item label {
-            font-weight: bold;
-            font-size: 1.1rem;
-        }
-
-        .setting-item select,
-        .setting-item input {
-            padding: 0.7rem;
-            border-radius: 8px;
-            border: none;
-            font-size: 1rem;
-        }
-
-        .players-list {
-            background: rgba(0,0,0,0.2);
-            border-radius: 10px;
-            padding: 1.5rem;
-            margin-bottom: 2rem;
-        }
-
-        .player-item {
-            background: rgba(255,255,255,0.1);
-            padding: 1rem;
-            margin-bottom: 0.8rem;
-            border-radius: 8px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .game-list {
-            display: grid;
-            gap: 1rem;
-            max-height: 60vh;
-            overflow-y: auto;
-        }
-
-        .game-item {
-            background: rgba(255,255,255,0.1);
-            padding: 1.5rem;
-            border-radius: 10px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            backdrop-filter: blur(10px);
-        }
-
-        .game-info {
-            flex: 1;
-        }
-
-        .game-canvas {
-            position: relative;
-            width: 100vw;
-            height: 100vh;
-            background: #2d5016;
-            overflow: hidden;
-        }
-
-        .player {
-            position: absolute;
-            width: 40px;
-            height: 40px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: bold;
-            color: white;
-            transition: opacity 0.3s;
-            border: 3px solid rgba(255,255,255,0.5);
-            font-size: 1.5rem;
-        }
-
-        .wolf {
-            background: #8b0000;
-            box-shadow: 0 0 20px rgba(255,0,0,0.5);
-        }
-
-        .villager {
-            background: #4169e1;
-            box-shadow: 0 0 10px rgba(65,105,225,0.5);
-        }
-
-        .invisible {
-            opacity: 0.3;
-        }
-
-        .lake {
-            position: absolute;
-            background: radial-gradient(circle, #5da3e8 0%, #3a7fc4 100%);
-            border-radius: 50%;
-            box-shadow: inset 0 0 30px rgba(0,0,0,0.4);
-        }
-
-        .house {
-            position: absolute;
-            background: #8b4513;
-            border-radius: 5px;
-            box-shadow: 0 4px 8px rgba(0,0,0,0.3);
-        }
-
-        .house::before {
-            content: '';
-            position: absolute;
-            top: -20px;
-            left: -10px;
-            width: 120%;
-            height: 30px;
-            background: #a0522d;
-            clip-path: polygon(50% 0%, 0% 100%, 100% 100%);
-        }
-
-        .tree {
-            position: absolute;
-            width: 30px;
-            height: 40px;
-            background: #654321;
-            border-radius: 5px;
-        }
-
-        .tree::before {
-            content: '🌲';
-            position: absolute;
-            top: -30px;
-            left: 50%;
-            transform: translateX(-50%);
-            font-size: 2rem;
-        }
-
-        .countdown-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100vw;
-            height: 100vh;
-            background: black;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            color: white;
-            z-index: 1000;
-        }
-
-        .countdown-number {
-            font-size: 10rem;
-            font-weight: bold;
-            animation: pulse 1s infinite;
-        }
-
-        @keyframes pulse {
-            0%, 100% { transform: scale(1); }
-            50% { transform: scale(1.1); }
-        }
-
-        .game-ui {
-            position: fixed;
-            top: 20px;
-            left: 50%;
-            transform: translateX(-50%);
-            background: rgba(0,0,0,0.8);
-            padding: 1.5rem;
-            border-radius: 15px;
-            color: white;
-            min-width: 400px;
-            text-align: center;
-            z-index: 100;
-            border: 2px solid rgba(255,255,255,0.2);
-        }
-
-        .timer {
-            font-size: 2rem;
-            font-weight: bold;
-            margin-bottom: 1rem;
-            color: #ffd700;
-        }
-
-        .powers {
-            display: flex;
-            gap: 1rem;
-            justify-content: center;
-            margin-top: 1rem;
-            flex-wrap: wrap;
-        }
-
-        .power-btn {
-            padding: 0.8rem 1.5rem;
-            border: 2px solid white;
-            border-radius: 8px;
-            background: rgba(255,255,255,0.2);
-            color: white;
-            cursor: pointer;
-            font-weight: bold;
-            transition: all 0.3s;
-            font-size: 0.9rem;
-        }
-
-        .power-btn:hover:not(:disabled) {
-            background: rgba(255,255,255,0.4);
-            transform: scale(1.05);
-        }
-
-        .power-btn:disabled {
-            opacity: 0.3;
-            cursor: not-allowed;
-        }
-
-        .scores {
-            position: fixed;
-            top: 20px;
-            right: 20px;
-            background: rgba(0,0,0,0.8);
-            padding: 1rem;
-            border-radius: 10px;
-            color: white;
-            z-index: 100;
-            min-width: 200px;
-            border: 2px solid rgba(255,255,255,0.2);
-        }
-
-        .score-item {
-            margin-bottom: 0.5rem;
-            padding: 0.5rem;
-            background: rgba(255,255,255,0.1);
-            border-radius: 5px;
-        }
-
-        .end-screen {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100vw;
-            height: 100vh;
-            background: rgba(0,0,0,0.95);
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            color: white;
-            z-index: 1000;
-        }
-
-        .end-title {
-            font-size: 4rem;
-            margin-bottom: 2rem;
-            text-shadow: 0 0 20px rgba(255,215,0,0.5);
-        }
-
-        .final-scores {
-            background: rgba(255,255,255,0.1);
-            padding: 2rem;
-            border-radius: 15px;
-            margin-bottom: 2rem;
-            min-width: 400px;
-        }
-
-        .direction-indicator {
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            font-size: 8rem;
-            color: rgba(255,255,255,0.8);
-            z-index: 50;
-            pointer-events: none;
-            animation: pulse 0.5s infinite;
-            text-shadow: 0 0 30px rgba(255,255,255,0.8);
-        }
-
-        .firebase-warning {
-            background: rgba(255,193,7,0.2);
-            border: 2px solid #ffc107;
-            padding: 1rem;
-            border-radius: 10px;
-            margin-bottom: 1rem;
-            text-align: center;
-        }
-
-        .player-name-tag {
-            position: absolute;
-            bottom: -25px;
-            left: 50%;
-            transform: translateX(-50%);
-            background: rgba(0,0,0,0.7);
-            padding: 2px 8px;
-            border-radius: 5px;
-            font-size: 0.7rem;
-            white-space: nowrap;
-            pointer-events: none;
-        }
-
-        .loading-spinner {
-            border: 4px solid rgba(255,255,255,0.3);
-            border-top: 4px solid white;
-            border-radius: 50%;
-            width: 50px;
-            height: 50px;
-            animation: spin 1s linear infinite;
-            margin: 2rem auto;
-        }
-
-        @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
-    </style>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #090d16;
+      color: #f8fafc;
+      margin: 0;
+      overflow: hidden;
+      user-select: none;
+    }
+    h1, h2, h3, .font-game {
+      font-family: 'Fredoka', sans-serif;
+    }
+    #game-canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 1;
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+      box-shadow: 0 4px 15px rgba(245, 158, 11, 0.35);
+    }
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 25px rgba(245, 158, 11, 0.55);
+    }
+    .btn-primary:active:not(:disabled) {
+      transform: translateY(0);
+    }
+    .btn-secondary {
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      transition: all 0.2s ease;
+    }
+    .btn-secondary:hover:not(:disabled) {
+      background: rgba(51, 65, 85, 0.95);
+      border-color: rgba(255, 255, 255, 0.4);
+      transform: translateY(-1px);
+    }
+    .pulse-danger {
+      animation: pulseDanger 1s infinite alternate;
+    }
+    @keyframes pulseDanger {
+      from { box-shadow: inset 0 0 25px rgba(220, 38, 38, 0.15); }
+      to { box-shadow: inset 0 0 70px rgba(220, 38, 38, 0.55); }
+    }
+    .flash-pouf {
+      animation: flashPouf 0.6s ease-out forwards;
+    }
+    @keyframes flashPouf {
+      0% { background: rgba(168, 85, 247, 0.85); }
+      100% { background: rgba(168, 85, 247, 0); }
+    }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+    ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.5); border-radius: 9999px; }
+  </style>
 </head>
 <body>
-    <div id="root"></div>
 
-    <script type="text/babel">
-        const { useState, useEffect, useRef } = React;
+  <!-- Canvas 3D Three.js (toujours actif en fond avec caméra orbitale sur le menu) -->
+  <canvas id="game-canvas"></canvas>
 
-        // Configuration Firebase
-        const firebaseConfig = {
-            apiKey: "AIzaSyCi_dIuvLuZkZ8jm9JGNS-X_kpdTRiwEQs",
-            authDomain: "runwolf-bb3cd.firebaseapp.com",
-            databaseURL: "https://runwolf-bb3cd-default-rtdb.europe-west1.firebasedatabase.app",
-            projectId: "runwolf-bb3cd",
-            storageBucket: "runwolf-bb3cd.firebasestorage.app",
-            messagingSenderId: "551801656707",
-            appId: "1:551801656707:web:8fc191cebe5bc6a2ad12b6",
-            measurementId: "G-1DHQCQNV8N"
-        };
+  <!-- Effet plein écran (Flash Pouf / Danger Sprint Final) -->
+  <div id="screen-fx" class="fixed inset-0 pointer-events-none z-20 transition-all duration-300"></div>
 
-        // Initialiser Firebase
-        let database = null;
-        let firebaseInitialized = false;
+  <!-- Écran noir du Loup pendant les 10 premières secondes -->
+  <div id="wolf-blind-overlay" class="hidden fixed inset-0 bg-black z-30 flex flex-col items-center justify-center text-center p-6">
+    <div class="text-red-500 text-xl sm:text-2xl font-bold uppercase tracking-widest mb-3 animate-pulse">
+      🐺 Tu es le Loup !
+    </div>
+    <p class="text-slate-400 max-w-md mb-8 text-sm sm:text-base">
+      Les villageois s'enfuient pour se cacher autour du lac et de la maison. Prépare-toi à chasser !
+    </p>
+    <div id="wolf-countdown-number" class="font-game text-8xl sm:text-9xl font-bold text-white drop-shadow-[0_0_30px_rgba(239,68,68,0.8)]">
+      10
+    </div>
+  </div>
 
-        console.log("🔄 Tentative d'initialisation Firebase...");
-        
-        try {
-            if (typeof firebase === 'undefined') {
-                throw new Error("Firebase SDK non chargé - vérifiez votre connexion internet");
-            }
+  <!-- ==================== 1. MENU PRINCIPAL ==================== -->
+  <div id="view-menu" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/45 backdrop-blur-[2px]">
+    <div class="glass-panel w-full max-w-md rounded-3xl p-7 sm:p-9 text-center">
+      <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold uppercase tracking-wider mb-4">
+        <span>🌲 Multijoueur 3D Temps Réel</span>
+      </div>
+      <h1 class="text-3xl sm:text-4xl font-bold text-white tracking-tight mb-2">
+        Cache-Cache <span class="text-amber-400">3D</span>
+      </h1>
+      <p class="text-slate-300 text-sm mb-7">Le Loup et les Villageois</p>
+
+      <div class="text-left mb-6">
+        <label for="player-pseudo" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+          Ton Pseudo
+        </label>
+        <input
+          id="player-pseudo"
+          type="text"
+          maxlength="16"
+          placeholder="Ex: ChasseurDuLac"
+          class="w-full px-4 py-3.5 rounded-2xl bg-slate-900/90 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-amber-400 transition text-base font-medium"
+        />
+      </div>
+
+      <div class="space-y-3.5">
+        <button id="btn-goto-create" class="btn-primary w-full py-3.5 px-6 rounded-2xl font-game text-lg font-bold text-slate-950 flex items-center justify-center gap-2.5 cursor-pointer">
+          <span>➕ Créer une partie</span>
+        </button>
+        <button id="btn-goto-join" class="btn-secondary w-full py-3.5 px-6 rounded-2xl font-game text-lg font-semibold text-white flex items-center justify-center gap-2.5 cursor-pointer">
+          <span>🔍 Rejoindre une partie</span>
+        </button>
+      </div>
+
+      <div id="auth-status-badge" class="mt-6 text-xs text-slate-400 flex items-center justify-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+        <span>Connexion au serveur multijoueur...</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 2. PAGE REJOINDRE UNE PARTIE ==================== -->
+  <div id="view-join" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div class="glass-panel w-full max-w-2xl rounded-3xl p-6 sm:p-8 flex flex-col max-h-[88vh]">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+        <div>
+          <h2 class="text-2xl sm:text-3xl font-bold text-white">Parties disponibles</h2>
+          <p class="text-slate-400 text-xs sm:text-sm">Rejoins une salle d'attente en cours</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-refresh-rooms" class="btn-secondary px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-200 cursor-pointer">
+            🔄 Actualiser
+          </button>
+          <button id="btn-back-from-join" class="btn-secondary px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-300 cursor-pointer">
+            ← Retour
+          </button>
+        </div>
+      </div>
+
+      <div id="rooms-list" class="flex-1 overflow-y-auto space-y-3 pr-1 min-h-[220px]">
+        <!-- Liste injectée dynamiquement -->
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 3. LOBBY / SALLE D'ATTENTE ==================== -->
+  <div id="view-lobby" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div class="glass-panel w-full max-w-3xl rounded-3xl p-6 sm:p-8 flex flex-col max-h-[92vh] overflow-y-auto">
+      <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-700/70 pb-5 mb-6">
+        <div>
+          <div class="flex items-center gap-2.5">
+            <h2 id="lobby-room-title" class="text-2xl sm:text-3xl font-bold text-white">Salle d'attente</h2>
+            <span id="lobby-code-badge" class="px-3 py-1 rounded-lg bg-amber-500/20 text-amber-300 font-mono text-xs font-bold border border-amber-500/30">
+              #----
+            </span>
+          </div>
+          <p id="lobby-subtitle" class="text-slate-400 text-xs sm:text-sm mt-1">En attente des joueurs (minimum 2 joueurs requis)</p>
+        </div>
+        <button id="btn-leave-lobby" class="btn-secondary px-4 py-2.5 rounded-xl text-sm font-semibold text-rose-300 hover:text-rose-200 cursor-pointer">
+          Quitter le salon
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+        <!-- Colonne Joueurs -->
+        <div class="bg-slate-900/70 rounded-2xl p-5 border border-slate-800 flex flex-col">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="font-bold text-slate-200 text-base">Joueurs connectés (<span id="lobby-player-count">1</span>)</h3>
+            <button id="btn-add-bot" class="hidden text-xs px-3 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-300 border border-indigo-500/40 font-semibold transition cursor-pointer">
+              🤖 + Ajouter un Bot
+            </button>
+          </div>
+          <div id="lobby-players-list" class="space-y-2.5 flex-1 max-h-[240px] overflow-y-auto">
+            <!-- Joueurs injectés ici -->
+          </div>
+        </div>
+
+        <!-- Colonne Paramètres -->
+        <div class="bg-slate-900/70 rounded-2xl p-5 border border-slate-800 flex flex-col justify-between">
+          <div>
+            <h3 class="font-bold text-slate-200 text-base mb-4">Paramètres de la partie</h3>
             
-            const app = firebase.initializeApp(firebaseConfig);
-            database = firebase.database();
-            firebaseInitialized = true;
-            console.log("✅ Firebase initialisé avec succès !");
-            console.log("📍 Database URL:", firebaseConfig.databaseURL);
-        } catch (error) {
-            console.error("❌ Erreur d'initialisation Firebase:", error);
-            console.error("💡 Détails:", error.message);
+            <!-- Nombre de rounds -->
+            <div class="mb-5">
+              <div class="flex justify-between items-center mb-2">
+                <label class="text-sm text-slate-300 font-medium">Nombre de rounds</label>
+                <span id="setting-rounds-val" class="px-2.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 font-bold text-sm">3</span>
+              </div>
+              <input id="setting-rounds" type="range" min="1" max="5" value="3" class="w-full accent-amber-500 cursor-pointer" />
+              <div class="flex justify-between text-[11px] text-slate-500 mt-1">
+                <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span>
+              </div>
+            </div>
+
+            <!-- Atouts / Pouvoirs -->
+            <div class="mb-4">
+              <label class="block text-sm text-slate-300 font-medium mb-2">Atouts & Pouvoirs spéciaux</label>
+              <div class="grid grid-cols-2 gap-2.5">
+                <button id="btn-powers-yes" type="button" class="py-2.5 px-3 rounded-xl font-semibold text-sm border transition cursor-pointer bg-emerald-500/20 border-emerald-500 text-emerald-300">
+                  ✨ Oui (Activés)
+                </button>
+                <button id="btn-powers-no" type="button" class="py-2.5 px-3 rounded-xl font-semibold text-sm border transition cursor-pointer bg-slate-800/80 border-slate-700 text-slate-400">
+                  🚫 Non (Classique)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="text-xs text-slate-400 bg-slate-950/60 p-3 rounded-xl border border-slate-800/80">
+            💡 <strong>Rappel :</strong> Le Loup attend 10s, puis chasse 1m20 (speed ×2 les 20 dernières secondes).
+          </div>
+        </div>
+      </div>
+
+      <!-- Bouton Lancer -->
+      <div id="host-controls" class="hidden">
+        <button id="btn-start-game" disabled class="btn-primary w-full py-4 rounded-2xl font-game text-xl font-bold text-slate-950 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
+          🚀 Lancer la partie (Min. 2 joueurs)
+        </button>
+      </div>
+      <div id="guest-wait-msg" class="hidden text-center py-3.5 px-4 rounded-2xl bg-slate-900/80 border border-slate-800 text-amber-300 text-sm font-medium">
+        ⏳ En attente que l'hôte lance la partie...
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 4. HUD EN JEU (PREMIÈRE PERSONNE) ==================== -->
+  <div id="view-hud" class="hidden fixed inset-0 z-20 pointer-events-none">
+    
+    <!-- Barre supérieure : Round, Timer, Rôle -->
+    <div class="flex items-start justify-between p-4 sm:p-6 gap-4">
+      <!-- Info Round & Rôle -->
+      <div class="glass-panel rounded-2xl px-4 py-3 flex items-center gap-4">
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-slate-400 font-bold">Manche</div>
+          <div id="hud-round" class="font-game text-lg sm:text-xl font-bold text-white">1 / 3</div>
+        </div>
+        <div class="h-8 w-px bg-slate-700"></div>
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-slate-400 font-bold">Ton Rôle</div>
+          <div id="hud-role" class="font-game text-lg sm:text-xl font-bold text-emerald-400">🏡 Villageois</div>
+        </div>
+      </div>
+
+      <!-- Chronomètre central -->
+      <div id="hud-timer-box" class="glass-panel rounded-2xl px-6 py-3 text-center min-w-[140px]">
+        <div id="hud-phase-label" class="text-[11px] uppercase tracking-wider text-amber-400 font-bold">Cachez-vous !</div>
+        <div id="hud-timer" class="font-game text-3xl sm:text-4xl font-bold text-white tabular-nums">0:10</div>
+      </div>
+
+      <!-- Bouton Quitter / Scores -->
+      <div class="flex flex-col items-end gap-2 pointer-events-auto">
+        <div class="flex items-center gap-2">
+          <button id="btn-toggle-scores" class="glass-panel px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-200 hover:bg-slate-800 transition cursor-pointer">
+            🏆 Scores (Tab)
+          </button>
+          <button id="btn-quit-match" class="glass-panel px-3.5 py-2.5 rounded-xl text-xs font-bold text-rose-300 hover:bg-rose-950/60 transition cursor-pointer">
+            Quitter
+          </button>
+        </div>
+        <div id="hud-alive-count" class="glass-panel px-3 py-1.5 rounded-xl text-xs text-slate-300 font-medium">
+          Villageois en vie : <span class="text-emerald-400 font-bold">1</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Réticule central & Invite PointerLock -->
+    <div id="crosshair" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-white/70 shadow-[0_0_6px_#000]"></div>
+
+    <div id="pointer-lock-banner" class="pointer-events-auto fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 glass-panel px-7 py-5 rounded-3xl text-center max-w-sm cursor-pointer border-amber-400/50">
+      <div class="text-3xl mb-2">🖱️</div>
+      <h3 class="font-game text-xl font-bold text-white mb-1">Clique pour contrôler la caméra</h3>
+      <p class="text-xs text-slate-300">ZQSD / Flèches pour bouger • Espace pour sauter • Touches 1, 2, 3 pour les pouvoirs</p>
+    </div>
+
+    <!-- Flèches directionnelles Omniscience (Loup) -->
+    <div id="omniscience-indicators" class="fixed inset-0 pointer-events-none overflow-hidden"></div>
+
+    <!-- Flux de notifications d'événements en direct -->
+    <div id="event-feed" class="fixed top-28 left-4 sm:left-6 space-y-2 max-w-xs sm:max-w-sm"></div>
+
+    <!-- Barre des Pouvoirs en bas -->
+    <div id="hud-powers-container" class="fixed bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-3 sm:gap-4 px-4">
+      <!-- Injecté dynamiquement selon le rôle et l'activation des atouts -->
+    </div>
+
+    <!-- Contrôles Tactiles Mobiles (si écran tactile détecté) -->
+    <div id="mobile-controls" class="hidden pointer-events-auto fixed bottom-24 inset-x-4 flex justify-between items-end">
+      <div class="grid grid-cols-3 gap-1.5 w-32 h-32">
+        <div></div>
+        <button id="mob-up" class="glass-panel rounded-xl flex items-center justify-center text-lg font-bold active:bg-amber-500/40">▲</button>
+        <div></div>
+        <button id="mob-left" class="glass-panel rounded-xl flex items-center justify-center text-lg font-bold active:bg-amber-500/40">◀</button>
+        <button id="mob-down" class="glass-panel rounded-xl flex items-center justify-center text-lg font-bold active:bg-amber-500/40">▼</button>
+        <button id="mob-right" class="glass-panel rounded-xl flex items-center justify-center text-lg font-bold active:bg-amber-500/40">▶</button>
+      </div>
+      <div class="flex flex-col gap-2">
+        <button id="mob-turn-left" class="glass-panel px-4 py-3 rounded-xl text-sm font-bold">↺ Vue</button>
+        <button id="mob-turn-right" class="glass-panel px-4 py-3 rounded-xl text-sm font-bold">↻ Vue</button>
+        <button id="mob-jump" class="glass-panel px-5 py-4 rounded-xl text-sm font-bold bg-amber-500/30">Sauter</button>
+      </div>
+    </div>
+
+    <!-- Tableau des scores (Tab) -->
+    <div id="scoreboard-overlay" class="hidden fixed inset-0 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4 z-30">
+      <div class="glass-panel w-full max-w-lg rounded-3xl p-6">
+        <h3 class="font-game text-2xl font-bold text-white mb-4 flex items-center justify-between">
+          <span>🏆 Classement en direct</span>
+          <span class="text-xs font-sans text-slate-400 font-normal">Appuie sur Tab pour fermer</span>
+        </h3>
+        <div id="scoreboard-rows" class="space-y-2"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 5. RÉSUMÉ DE MANCHE & PODIUM FINAL ==================== -->
+  <div id="view-round-end" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+    <div class="glass-panel w-full max-w-xl rounded-3xl p-7 sm:p-8 text-center">
+      <div id="round-end-badge" class="inline-block px-3.5 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold uppercase tracking-wider mb-3">
+        Fin de la manche
+      </div>
+      <h2 id="round-end-title" class="font-game text-3xl sm:text-4xl font-bold text-white mb-2">
+        Résultats du Round
+      </h2>
+      <p id="round-end-desc" class="text-slate-300 text-sm mb-6">Calcul des points...</p>
+
+      <div id="round-end-scores" class="space-y-2.5 text-left mb-7 max-h-[260px] overflow-y-auto"></div>
+
+      <div id="round-end-footer" class="text-sm text-amber-300 font-semibold">
+        Prochaine manche dans 6 secondes...
+      </div>
+      <button id="btn-back-to-menu-final" class="hidden btn-primary w-full py-3.5 rounded-2xl font-game text-lg font-bold text-slate-950 cursor-pointer mt-2">
+        🏠 Retour au Menu Principal
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast / Message Box personnalisé (remplace alert()) -->
+  <div id="toast-box" class="fixed bottom-5 right-5 z-50 pointer-events-none flex flex-col gap-2"></div>
+
+  <!-- ==================== SCRIPT PRINCIPAL (FIREBASE + THREE.JS + LOGIQUE JEU) ==================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getFirestore, doc, setDoc, getDoc, updateDoc, deleteDoc,
+      onSnapshot, collection, getDocs, arrayUnion, increment
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // -------------------------------------------------------------------------
+    // 1. INITIALISATION FIREBASE & AUTHENTIFICATION (RÈGLES STRICTES)
+    // -------------------------------------------------------------------------
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'cache-cache-3d-loup';
+    const firebaseConfig = typeof __firebase_config !== 'undefined'
+      ? JSON.parse(__firebase_config)
+      : { apiKey: "demo", authDomain: "demo.firebaseapp.com", projectId: "demo" };
+
+    let app, auth, db;
+    let currentUser = null;
+    let firebaseReady = false;
+
+    async function initFirebase() {
+      try {
+        app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+        currentUser = auth.currentUser;
+        firebaseReady = true;
+
+        const badge = document.getElementById('auth-status-badge');
+        badge.innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span><span class="text-emerald-300 font-medium">Connecté au serveur multijoueur</span>`;
+      } catch (err) {
+        console.error("Erreur Firebase:", err);
+        const badge = document.getElementById('auth-status-badge');
+        badge.innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span><span class="text-rose-300">Erreur de connexion serveur</span>`;
+      }
+    }
+
+    // Référence collection publique des salles : /artifacts/{appId}/public/data/rooms
+    function getRoomsCollection() {
+      return collection(db, 'artifacts', appId, 'public', 'data', 'rooms');
+    }
+    function getRoomDoc(roomId) {
+      return doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. AUDIO SYNTHÉTIQUE (TONE.JS - SANS URL EXTERNE)
+    // -------------------------------------------------------------------------
+    let audioInitialized = false;
+    let synth = null;
+
+    async function ensureAudio() {
+      if (audioInitialized) return;
+      try {
+        await Tone.start();
+        synth = new Tone.PolySynth(Tone.Synth).toDestination();
+        synth.volume.value = -10;
+        audioInitialized = true;
+      } catch (e) { /* Ignore si bloqué */ }
+    }
+
+    function playSound(type) {
+      if (!audioInitialized || !synth) return;
+      const now = Tone.now();
+      try {
+        if (type === 'tick') synth.triggerAttackRelease("C5", "32n", now);
+        else if (type === 'run') synth.triggerAttackRelease(["C4", "G4", "C5"], "8n", now);
+        else if (type === 'sprint') synth.triggerAttackRelease(["A3", "E4", "A4"], "4n", now);
+        else if (type === 'catch') synth.triggerAttackRelease(["G4", "B4", "D5"], "16n", now);
+        else if (type === 'power') synth.triggerAttackRelease(["E5", "B5"], "16n", now);
+        else if (type === 'pouf') synth.triggerAttackRelease(["C5", "F#5", "C6"], "8n", now);
+      } catch (e) {}
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. UTILITAIRES UI & NOTIFICATIONS
+    // -------------------------------------------------------------------------
+    function showToast(msg, color = 'amber') {
+      const box = document.getElementById('toast-box');
+      const el = document.createElement('div');
+      const borderClass = color === 'red' ? 'border-rose-500/60 text-rose-200'
+        : color === 'green' ? 'border-emerald-500/60 text-emerald-200'
+        : 'border-amber-500/60 text-amber-200';
+      el.className = `glass-panel px-4 py-3 rounded-2xl text-sm font-semibold border ${borderClass} shadow-lg transition-all duration-300`;
+      el.textContent = msg;
+      box.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(10px)';
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    function switchView(viewId) {
+      ['view-menu', 'view-join', 'view-lobby', 'view-hud', 'view-round-end'].forEach(id => {
+        document.getElementById(id).classList.add('hidden');
+      });
+      if (viewId) document.getElementById(viewId).classList.remove('hidden');
+    }
+
+    function getPseudo() {
+      const val = document.getElementById('player-pseudo').value.trim();
+      return val || `Joueur_${Math.floor(100 + Math.random() * 899)}`;
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. MOTEUR 3D THREE.JS (CARTE EXTÉRIEURE, LAC, MAISON, COLLISIONS, AVATARS)
+    // -------------------------------------------------------------------------
+    let scene, camera, renderer;
+    const colliders = []; // Boîtes englobantes { minX, maxX, minZ, maxZ, maxY }
+    const remoteAvatars = {}; // uid -> { group, labelSprite, isWolf, isInvisible }
+    let lakeMesh = null;
+
+    function init3D() {
+      const canvas = document.getElementById('game-canvas');
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x7dd3fc);
+      scene.fog = new THREE.FogExp2(0x93c5fd, 0.0085);
+
+      camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.2, 350);
+      camera.rotation.order = 'YXZ';
+      camera.position.set(0, 12, 35);
+
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      // Lumières (Soleil + Hémisphère)
+      const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x3f6212, 0.75);
+      scene.add(hemiLight);
+
+      const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
+      dirLight.position.set(55, 85, 45);
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.width = 2048;
+      dirLight.shadow.mapSize.height = 2048;
+      dirLight.shadow.camera.near = 10;
+      dirLight.shadow.camera.far = 220;
+      const d = 85;
+      dirLight.shadow.camera.left = -d;
+      dirLight.shadow.camera.right = d;
+      dirLight.shadow.camera.top = d;
+      dirLight.shadow.camera.bottom = -d;
+      scene.add(dirLight);
+
+      buildMapEnvironment();
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+    }
+
+    function addBoxCollider(x, z, w, d, h = 4) {
+      colliders.push({
+        minX: x - w / 2,
+        maxX: x + w / 2,
+        minZ: z - d / 2,
+        maxZ: z + d / 2,
+        maxY: h
+      });
+    }
+
+    function buildMapEnvironment() {
+      // 1. Sol herbeux principal (160 x 160)
+      const groundGeo = new THREE.PlaneGeometry(170, 170, 32, 32);
+      const groundMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.9 });
+      const ground = new THREE.Mesh(groundGeo, groundMat);
+      ground.rotation.x = -Math.PI / 2;
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      // Murs d'enceinte périphériques (limites de la carte : -78 à +78)
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.85 });
+      const borderConfigs = [
+        { x: 0, z: -80, w: 162, d: 3, h: 6 },
+        { x: 0, z: 80, w: 162, d: 3, h: 6 },
+        { x: -80, z: 0, w: 3, d: 162, h: 6 },
+        { x: 80, z: 0, w: 3, d: 162, h: 6 }
+      ];
+      borderConfigs.forEach(b => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), wallMat);
+        m.position.set(b.x, b.h / 2, b.z);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        scene.add(m);
+        addBoxCollider(b.x, b.z, b.w, b.d, b.h);
+      });
+
+      // 2. LE PETIT LAC (Nord-Ouest : x = -28, z = -24)
+      const lakeGroup = new THREE.Group();
+      const waterGeo = new THREE.CircleGeometry(18, 32);
+      const waterMat = new THREE.MeshStandardMaterial({
+        color: 0x0284c7,
+        roughness: 0.15,
+        metalness: 0.65,
+        transparent: true,
+        opacity: 0.88
+      });
+      lakeMesh = new THREE.Mesh(waterGeo, waterMat);
+      lakeMesh.rotation.x = -Math.PI / 2;
+      lakeMesh.position.set(-28, 0.08, -24);
+      lakeGroup.add(lakeMesh);
+
+      // Berge sableuse autour du lac
+      const sandGeo = new THREE.RingGeometry(17.5, 20.5, 32);
+      const sandMat = new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.95 });
+      const sand = new THREE.Mesh(sandGeo, sandMat);
+      sand.rotation.x = -Math.PI / 2;
+      sand.position.set(-28, 0.04, -24);
+      lakeGroup.add(sand);
+
+      // Ponton en bois sur le lac
+      const dockMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
+      const dock = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.35, 11), dockMat);
+      dock.position.set(-28, 0.35, -11);
+      dock.castShadow = true;
+      dock.receiveShadow = true;
+      lakeGroup.add(dock);
+
+      // Pilotis du ponton
+      [[-29.3, -15], [-26.7, -15], [-29.3, -8], [-26.7, -8]].forEach(([px, pz]) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.3), dockMat);
+        post.position.set(px, 0.5, pz);
+        lakeGroup.add(post);
+      });
+      scene.add(lakeGroup);
+
+      // 3. LA PETITE MAISON VISITABLE (Sud-Est : x = 26, z = 22)
+      buildHouse(26, 22);
+
+      // 4. FORÊT D'ARBRES, ROCHERS, BUISSONS ET MURETS (positions déterministes pour tous les joueurs)
+      const treePositions = [
+        [-55, -55], [-48, -62], [-62, -40], [-52, -10], [-64, 15], [-50, 42], [-60, 60],
+        [-32, 48], [-15, 58], [5, 62], [48, 55], [62, 42], [58, -10], [64, -38],
+        [48, -58], [22, -62], [0, -52], [-12, -5], [8, -28], [38, -22], [-18, 26], [12, 42]
+      ];
+      treePositions.forEach(([tx, tz]) => createTree(tx, tz));
+
+      // Rochers pour se cacher derrière
+      const rockPositions = [
+        [-10, -40, 2.6], [15, -45, 3.1], [45, -40, 2.8], [52, 12, 3.0],
+        [-38, 22, 3.2], [-8, 14, 2.2], [4, -12, 2.4], [-46, -2, 2.5]
+      ];
+      rockPositions.forEach(([rx, rz, scale]) => createRock(rx, rz, scale));
+
+      // Buissons denses (cachettes visuelles sans collision bloquante pour pouvoir entrer dedans !)
+      const bushPositions = [
+        [-20, -2], [-6, -22], [18, 4], [38, 36], [14, 34], [-25, 38],
+        [-45, 30], [42, -8], [26, -38], [-14, -52], [54, -24], [-35, -48]
+      ];
+      bushPositions.forEach(([bx, bz]) => createBush(bx, bz));
+
+      // Murets de pierre en L
+      createWallSegment(-4, 32, 9, 1.1, 2.2);
+      createWallSegment(-8, 28, 1.1, 8, 2.2);
+      createWallSegment(12, -16, 8, 1.1, 2.2);
+    }
+
+    function buildHouse(hx, hz) {
+      const houseGroup = new THREE.Group();
+      const wallColor = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.85 });
+      const woodColor = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
+      const roofColor = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.75 });
+
+      // Plancher intérieur
+      const floor = new THREE.Mesh(new THREE.BoxGeometry(14, 0.2, 12), woodColor);
+      floor.position.set(hx, 0.1, hz);
+      floor.receiveShadow = true;
+      houseGroup.add(floor);
+
+      // Mur arrière (Nord)
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(14, 4.5, 0.5), wallColor);
+      backWall.position.set(hx, 2.25, hz - 6);
+      backWall.castShadow = true;
+      backWall.receiveShadow = true;
+      houseGroup.add(backWall);
+      addBoxCollider(hx, hz - 6, 14, 0.6, 4.5);
+
+      // Mur gauche (Ouest) avec ouverture fenêtre
+      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.5, 4.5, 12), wallColor);
+      leftWall.position.set(hx - 7, 2.25, hz);
+      leftWall.castShadow = true;
+      houseGroup.add(leftWall);
+      addBoxCollider(hx - 7, hz, 0.6, 12, 4.5);
+
+      // Mur droit (Est)
+      const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.5, 4.5, 12), wallColor);
+      rightWall.position.set(hx + 7, 2.25, hz);
+      rightWall.castShadow = true;
+      houseGroup.add(rightWall);
+      addBoxCollider(hx + 7, hz, 0.6, 12, 4.5);
+
+      // Mur avant (Sud) divisé en 2 pour laisser une large porte ouverte au centre (largeur 3.2)
+      const frontLeft = new THREE.Mesh(new THREE.BoxGeometry(5.4, 4.5, 0.5), wallColor);
+      frontLeft.position.set(hx - 4.3, 2.25, hz + 6);
+      frontLeft.castShadow = true;
+      houseGroup.add(frontLeft);
+      addBoxCollider(hx - 4.3, hz + 6, 5.4, 0.6, 4.5);
+
+      const frontRight = new THREE.Mesh(new THREE.BoxGeometry(5.4, 4.5, 0.5), wallColor);
+      frontRight.position.set(hx + 4.3, 2.25, hz + 6);
+      frontRight.castShadow = true;
+      houseGroup.add(frontRight);
+      addBoxCollider(hx + 4.3, hz + 6, 5.4, 0.6, 4.5);
+
+      // Linteau au-dessus de la porte
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.1, 0.5), wallColor);
+      lintel.position.set(hx, 3.95, hz + 6);
+      houseGroup.add(lintel);
+
+      // Toit en pyramide / prisme
+      const roofGeo = new THREE.ConeGeometry(10.8, 3.8, 4);
+      const roof = new THREE.Mesh(roofGeo, roofColor);
+      roof.position.set(hx, 6.3, hz);
+      roof.rotation.y = Math.PI / 4;
+      roof.castShadow = true;
+      houseGroup.add(roof);
+
+      // Meubles / Cachettes à l'intérieur : Table + Armoire + Caisses
+      const table = new THREE.Mesh(new THREE.BoxGeometry(3, 1.1, 1.8), woodColor);
+      table.position.set(hx - 3.5, 0.65, hz - 2.5);
+      table.castShadow = true;
+      houseGroup.add(table);
+      addBoxCollider(hx - 3.5, hz - 2.5, 3, 1.8, 1.2);
+
+      const wardrobe = new THREE.Mesh(new THREE.BoxGeometry(1.6, 3.4, 2.8), woodColor);
+      wardrobe.position.set(hx + 4.8, 1.8, hz - 3.2);
+      wardrobe.castShadow = true;
+      houseGroup.add(wardrobe);
+      addBoxCollider(hx + 4.8, hz - 3.2, 1.6, 2.8, 3.4);
+
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 1.5), new THREE.MeshStandardMaterial({ color: 0xb45309 }));
+      crate.position.set(hx + 4.5, 0.85, hz + 2.5);
+      crate.castShadow = true;
+      houseGroup.add(crate);
+      addBoxCollider(hx + 4.5, hz + 2.5, 1.5, 1.5, 1.5);
+
+      scene.add(houseGroup);
+    }
+
+    function createTree(x, z) {
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.45, 0.65, 4.2, 8),
+        new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 })
+      );
+      trunk.position.set(x, 2.1, z);
+      trunk.castShadow = true;
+      trunk.receiveShadow = true;
+      scene.add(trunk);
+
+      const leavesMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 });
+      const cone1 = new THREE.Mesh(new THREE.ConeGeometry(2.8, 4.5, 8), leavesMat);
+      cone1.position.set(x, 5.2, z);
+      cone1.castShadow = true;
+      scene.add(cone1);
+
+      const cone2 = new THREE.Mesh(new THREE.ConeGeometry(2.1, 3.8, 8), leavesMat);
+      cone2.position.set(x, 7.4, z);
+      cone2.castShadow = true;
+      scene.add(cone2);
+
+      addBoxCollider(x, z, 1.2, 1.2, 4.5);
+    }
+
+    function createRock(x, z, s) {
+      const rock = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(s, 0),
+        new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 })
+      );
+      rock.position.set(x, s * 0.65, z);
+      rock.rotation.set(0.3, s, 0.2);
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      scene.add(rock);
+      addBoxCollider(x, z, s * 1.6, s * 1.6, s * 1.4);
+    }
+
+    function createBush(x, z) {
+      const bushMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.9 });
+      const b1 = new THREE.Mesh(new THREE.SphereGeometry(1.75, 10, 8), bushMat);
+      b1.position.set(x, 1.2, z);
+      b1.castShadow = true;
+      scene.add(b1);
+      // Pas de collider bloquant pour permettre aux joueurs de se cacher à l'intérieur !
+    }
+
+    function createWallSegment(x, z, w, d, h) {
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.85 })
+      );
+      m.position.set(x, h / 2, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      scene.add(m);
+      addBoxCollider(x, z, w, d, h);
+    }
+
+    // Création de l'avatar 3D d'un autre joueur (Loup ou Villageois)
+    function createPlayerAvatar(uid, pseudo, isWolf) {
+      const group = new THREE.Group();
+
+      // Corps
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: isWolf ? 0x1e1b18 : 0x3b82f6,
+        roughness: 0.6
+      });
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, 1.4, 12), bodyMat);
+      body.position.y = 0.7;
+      body.castShadow = true;
+      group.add(body);
+
+      // Tête
+      const headMat = new THREE.MeshStandardMaterial({
+        color: isWolf ? 0x292524 : 0xfed7aa,
+        roughness: 0.5
+      });
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 14), headMat);
+      head.position.y = 1.7;
+      head.castShadow = true;
+      group.add(head);
+
+      if (isWolf) {
+        // Oreilles pointues de Loup + Yeux rouges lumineux
+        const earGeo = new THREE.ConeGeometry(0.14, 0.42, 4);
+        const earL = new THREE.Mesh(earGeo, bodyMat);
+        earL.position.set(-0.22, 2.15, 0);
+        const earR = new THREE.Mesh(earGeo, bodyMat);
+        earR.position.set(0.22, 2.15, 0);
+        group.add(earL, earR);
+
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+        const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), eyeMat);
+        eyeL.position.set(-0.15, 1.75, -0.36);
+        const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), eyeMat);
+        eyeR.position.set(0.15, 1.75, -0.36);
+        group.add(eyeL, eyeR);
+      }
+
+      // Étiquette Pseudo flottante
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = isWolf ? 'rgba(153, 27, 27, 0.82)' : 'rgba(15, 23, 42, 0.78)';
+      ctx.roundRect(16, 10, 224, 44, 14);
+      ctx.fill();
+      ctx.font = 'bold 24px Inter, sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.fillText(isWolf ? `🐺 ${pseudo}` : pseudo, 128, 40);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      const spriteMat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+      const sprite = new THREE.Sprite(spriteMat);
+      sprite.position.y = 2.55;
+      sprite.scale.set(2.4, 0.6, 1);
+      group.add(sprite);
+
+      scene.add(group);
+      remoteAvatars[uid] = { group, isWolf };
+      return remoteAvatars[uid];
+    }
+
+    function clearAllRemoteAvatars() {
+      Object.keys(remoteAvatars).forEach(uid => {
+        scene.remove(remoteAvatars[uid].group);
+        delete remoteAvatars[uid];
+      });
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. ÉTAT DU JEU & CONTRÔLES PREMIÈRE PERSONNE (FPS)
+    // -------------------------------------------------------------------------
+    let currentRoomId = null;
+    let roomUnsubscribe = null;
+    let roomData = null;
+    let isHost = false;
+
+    // État physique local du joueur
+    const playerState = {
+      x: 0,
+      y: 1.7,
+      z: 0,
+      vy: 0,
+      yaw: 0,
+      pitch: 0,
+      isGrounded: true,
+      invisibleUntil: 0,
+      speedBoostUntil: 0,
+      speedBoostMult: 1,
+      omniscienceUntil: 0,
+      powersUsed: { inv: 0, run: 0, pouf: 0, omni: 0 }
+    };
+
+    const keys = { w: false, a: false, s: false, d: false, space: false };
+    let isPointerLocked = false;
+    let lastSyncTime = 0;
+    let roundProcessedLock = false;
+    let botInterval = null;
+
+    // Configuration des contrôles clavier / souris / tactile
+    function setupControls() {
+      const canvas = document.getElementById('game-canvas');
+      const lockBanner = document.getElementById('pointer-lock-banner');
+
+      lockBanner.addEventListener('click', () => {
+        ensureAudio();
+        if (canvas.requestPointerLock) {
+          canvas.requestPointerLock();
+        }
+      });
+
+      document.addEventListener('pointerlockchange', () => {
+        isPointerLocked = document.pointerLockElement === canvas;
+        if (roomData && roomData.status === 'playing') {
+          lockBanner.classList.toggle('hidden', isPointerLocked);
+        }
+      });
+
+      document.addEventListener('mousemove', (e) => {
+        if (!isPointerLocked || !roomData || roomData.status !== 'playing') return;
+        const sensitivity = 0.0022;
+        playerState.yaw -= e.movementX * sensitivity;
+        playerState.pitch -= e.movementY * sensitivity;
+        playerState.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, playerState.pitch));
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (document.activeElement.tagName === 'INPUT') return;
+        const k = e.key.toLowerCase();
+        if (k === 'z' || k === 'w' || e.key === 'ArrowUp') keys.w = true;
+        if (k === 's' || e.key === 'ArrowDown') keys.s = true;
+        if (k === 'q' || k === 'a' || e.key === 'ArrowLeft') keys.a = true;
+        if (k === 'd' || e.key === 'ArrowRight') keys.d = true;
+        if (e.code === 'Space') keys.space = true;
+
+        if (e.key === 'Tab' && roomData && roomData.status === 'playing') {
+          e.preventDefault();
+          document.getElementById('scoreboard-overlay').classList.toggle('hidden');
         }
 
-        function App() {
-            const [screen, setScreen] = useState('menu');
-            const [playerName, setPlayerName] = useState('');
-            const [gameId, setGameId] = useState('');
-            const [playerId, setPlayerId] = useState(Math.random().toString(36).substr(2, 9));
-            const [loading, setLoading] = useState(true);
+        // Raccourcis Pouvoirs (1, 2, 3 ou E)
+        if (roomData && roomData.status === 'playing') {
+          if (e.key === '1' || e.key === '&') triggerPower(1);
+          if (e.key === '2' || e.key === 'é') triggerPower(2);
+          if (e.key === '3' || e.key === '"') triggerPower(3);
+          if (k === 'e') triggerPower(1);
+        }
+      });
 
-            useEffect(() => {
-                const name = localStorage.getItem('playerName');
-                if (name) setPlayerName(name);
-                
-                // Petit délai pour s'assurer que Firebase est prêt
-                setTimeout(() => setLoading(false), 500);
-            }, []);
+      document.addEventListener('keyup', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === 'z' || k === 'w' || e.key === 'ArrowUp') keys.w = false;
+        if (k === 's' || e.key === 'ArrowDown') keys.s = false;
+        if (k === 'q' || k === 'a' || e.key === 'ArrowLeft') keys.a = false;
+        if (k === 'd' || e.key === 'ArrowRight') keys.d = false;
+        if (e.code === 'Space') keys.space = false;
+      });
 
-            const savePlayerName = (name) => {
-                setPlayerName(name);
-                localStorage.setItem('playerName', name);
-            };
+      // Détection tactile pour afficher les boutons mobiles
+      if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+        document.getElementById('mobile-controls').classList.remove('hidden');
+        const bindTouch = (id, prop) => {
+          const btn = document.getElementById(id);
+          btn.addEventListener('touchstart', (e) => { e.preventDefault(); keys[prop] = true; });
+          btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[prop] = false; });
+        };
+        bindTouch('mob-up', 'w');
+        bindTouch('mob-down', 's');
+        bindTouch('mob-left', 'a');
+        bindTouch('mob-right', 'd');
+        bindTouch('mob-jump', 'space');
+        document.getElementById('mob-turn-left').addEventListener('touchstart', (e) => { e.preventDefault(); playerState.yaw += 0.35; });
+        document.getElementById('mob-turn-right').addEventListener('touchstart', (e) => { e.preventDefault(); playerState.yaw -= 0.35; });
+      }
+    }
 
-            if (loading) {
-                return (
-                    <div className="menu-container">
-                        <h1 className="title">🐺 Loup vs Villageois</h1>
-                        <div className="loading-spinner"></div>
-                        <p style={{color: 'white', marginTop: '1rem'}}>Chargement...</p>
-                    </div>
-                );
+    // -------------------------------------------------------------------------
+    // 6. GESTION DES SALLES MULTIJOUEURS (CRÉER, REJOINDRE, LOBBY)
+    // -------------------------------------------------------------------------
+    async function createRoom() {
+      if (!firebaseReady) return showToast("Connexion au serveur en cours...", "amber");
+      await ensureAudio();
+      const pseudo = getPseudo();
+      const roomCode = Math.random().toString(36).substring(2, 6).toUpperCase();
+      const roomId = `room_${Date.now()}_${roomCode}`;
+
+      const initialRoom = {
+        code: roomCode,
+        hostId: currentUser.uid,
+        hostName: pseudo,
+        status: 'waiting', // waiting | playing | round_end | finished
+        settings: {
+          maxRounds: 3,
+          powersEnabled: true
+        },
+        currentRound: 1,
+        roundStartTime: 0,
+        wolfId: null,
+        events: [],
+        players: {
+          [currentUser.uid]: {
+            uid: currentUser.uid,
+            pseudo: pseudo,
+            isBot: false,
+            score: 0,
+            alive: true,
+            x: 0,
+            y: 1.7,
+            z: 8,
+            yaw: 0,
+            invisibleUntil: 0,
+            powersCountThisRound: 0
+          }
+        }
+      };
+
+      try {
+        await setDoc(getRoomDoc(roomId), initialRoom);
+        joinRoomById(roomId);
+      } catch (e) {
+        console.error(e);
+        showToast("Impossible de créer la salle.", "red");
+      }
+    }
+
+    async function loadRoomsList() {
+      if (!firebaseReady) return;
+      const listEl = document.getElementById('rooms-list');
+      listEl.innerHTML = `<div class="text-center text-slate-400 py-10">Recherche des parties en cours...</div>`;
+
+      try {
+        const snap = await getDocs(getRoomsCollection());
+        const rooms = [];
+        snap.forEach(docSnap => {
+          const data = docSnap.data();
+          if (data.status === 'waiting') {
+            rooms.push({ id: docSnap.id, ...data });
+          }
+        });
+
+        if (rooms.length === 0) {
+          listEl.innerHTML = `
+            <div class="text-center py-12 bg-slate-900/50 rounded-2xl border border-slate-800">
+              <div class="text-4xl mb-2">🏜️</div>
+              <p class="text-slate-300 font-semibold">Aucune partie en attente</p>
+              <p class="text-slate-500 text-xs mt-1">Crée la tienne depuis le menu principal !</p>
+            </div>`;
+          return;
+        }
+
+        listEl.innerHTML = '';
+        rooms.forEach(r => {
+          const pCount = Object.keys(r.players || {}).length;
+          const card = document.createElement('div');
+          card.className = "bg-slate-900/85 border border-slate-700/80 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 hover:border-amber-400/50 transition";
+          card.innerHTML = `
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-white text-base">Salon de ${r.hostName}</span>
+                <span class="px-2 py-0.5 rounded bg-slate-800 text-amber-300 font-mono text-xs">#${r.code}</span>
+              </div>
+              <div class="flex items-center gap-3 text-xs text-slate-400 mt-1">
+                <span>👥 ${pCount} joueur(s)</span>
+                <span>🔄 ${r.settings.maxRounds} round(s)</span>
+                <span>✨ Atouts : ${r.settings.powersEnabled ? 'Oui' : 'Non'}</span>
+              </div>
+            </div>
+            <button class="btn-primary px-5 py-2.5 rounded-xl font-game font-bold text-sm text-slate-950 cursor-pointer">
+              Rejoindre →
+            </button>
+          `;
+          card.querySelector('button').addEventListener('click', () => joinRoomById(r.id));
+          listEl.appendChild(card);
+        });
+      } catch (e) {
+        console.error(e);
+        listEl.innerHTML = `<div class="text-center text-rose-400 py-8">Erreur lors du chargement des salons.</div>`;
+      }
+    }
+
+    async function joinRoomById(roomId) {
+      await ensureAudio();
+      const pseudo = getPseudo();
+      const ref = getRoomDoc(roomId);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        showToast("Cette salle n'existe plus.", "red");
+        return;
+      }
+
+      const data = snap.data();
+      if (!data.players[currentUser.uid]) {
+        await updateDoc(ref, {
+          [`players.${currentUser.uid}`]: {
+            uid: currentUser.uid,
+            pseudo: pseudo,
+            isBot: false,
+            score: 0,
+            alive: true,
+            x: (Math.random() - 0.5) * 14,
+            y: 1.7,
+            z: (Math.random() - 0.5) * 14,
+            yaw: 0,
+            invisibleUntil: 0,
+            powersCountThisRound: 0
+          }
+        });
+      }
+
+      currentRoomId = roomId;
+      subscribeToRoom(roomId);
+      switchView('view-lobby');
+    }
+
+    let lastSeenEventCount = 0;
+
+    function subscribeToRoom(roomId) {
+      if (roomUnsubscribe) roomUnsubscribe();
+      roomUnsubscribe = onSnapshot(getRoomDoc(roomId), (docSnap) => {
+        if (!docSnap.exists()) {
+          showToast("La salle a été fermée par l'hôte.", "red");
+          leaveRoomCleanup();
+          return;
+        }
+
+        const prevStatus = roomData ? roomData.status : null;
+        const prevRound = roomData ? roomData.currentRound : 0;
+        roomData = docSnap.data();
+        isHost = roomData.hostId === currentUser.uid;
+
+        // Afficher les nouveaux événements dans le flux en direct
+        const evs = roomData.events || [];
+        if (evs.length > lastSeenEventCount) {
+          for (let i = lastSeenEventCount; i < evs.length; i++) {
+            pushEventFeed(evs[i].text, evs[i].type);
+            // Si le joueur local est la cible d'un "Pouf !" (échange de place avec le Loup)
+            if (evs[i].type === 'pouf' && evs[i].wolfId === currentUser.uid) {
+              playerState.x = evs[i].newWolfX;
+              playerState.z = evs[i].newWolfZ;
+              triggerScreenFlash('flash-pouf');
+              playSound('pouf');
             }
+          }
+          lastSeenEventCount = evs.length;
+        }
 
-            if (!firebaseInitialized) {
-                return (
-                    <div className="menu-container">
-                        <h1 className="title">🐺 Loup vs Villageois</h1>
-                        <div className="lobby-content" style={{maxWidth: '800px'}}>
-                            <div className="firebase-warning">
-                                <h2 style={{marginBottom: '1rem'}}>❌ Erreur de connexion Firebase</h2>
-                                <p style={{marginBottom: '1rem'}}>
-                                    Le jeu ne peut pas se connecter à Firebase. Vérifiez :
-                                </p>
-                                <ol style={{textAlign: 'left', marginLeft: '2rem', marginBottom: '1rem'}}>
-                                    <li>Que vous avez créé une base de données <strong>Realtime Database</strong> (pas Firestore)</li>
-                                    <li>Que les règles sont configurées : <code>{`{ "rules": { ".read": true, ".write": true } }`}</code></li>
-                                    <li>Que la console du navigateur (F12) affiche les détails de l'erreur</li>
-                                    <li>Que votre connexion internet fonctionne</li>
-                                </ol>
-                                <div style={{background: 'rgba(0,0,0,0.3)', padding: '1rem', borderRadius: '5px', marginTop: '1rem'}}>
-                                    <p style={{fontSize: '0.9rem', marginBottom: '0.5rem'}}>Étapes Firebase :</p>
-                                    <p style={{fontSize: '0.85rem'}}>1. console.firebase.google.com → votre projet</p>
-                                    <p style={{fontSize: '0.85rem'}}>2. Menu → Realtime Database → Créer une base de données</p>
-                                    <p style={{fontSize: '0.85rem'}}>3. Choisir le mode "Test"</p>
-                                    <p style={{fontSize: '0.85rem'}}>4. Publier les règles</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                );
+        if (roomData.status === 'waiting') {
+          switchView('view-lobby');
+          renderLobbyUI();
+        } else if (roomData.status === 'playing') {
+          switchView('view-hud');
+          if (prevStatus !== 'playing' || prevRound !== roomData.currentRound) {
+            onRoundStarted();
+          }
+          updateHUDPlayersInfo();
+        } else if (roomData.status === 'round_end' || roomData.status === 'finished') {
+          if (document.pointerLockElement) document.exitPointerLock();
+          document.getElementById('wolf-blind-overlay').classList.add('hidden');
+          switchView('view-round-end');
+          renderRoundEndUI();
+        }
+      }, (err) => {
+        console.error("Erreur snapshot salle:", err);
+      });
+    }
+
+    function renderLobbyUI() {
+      if (!roomData) return;
+      document.getElementById('lobby-room-title').textContent = `Salon de ${roomData.hostName}`;
+      document.getElementById('lobby-code-badge').textContent = `#${roomData.code}`;
+
+      const players = Object.values(roomData.players || {});
+      document.getElementById('lobby-player-count').textContent = players.length;
+
+      const listEl = document.getElementById('lobby-players-list');
+      listEl.innerHTML = '';
+      players.forEach(p => {
+        const row = document.createElement('div');
+        row.className = "flex items-center justify-between bg-slate-800/80 px-3.5 py-2.5 rounded-xl border border-slate-700/70";
+        row.innerHTML = `
+          <div class="flex items-center gap-2.5">
+            <span class="text-lg">${p.isBot ? '🤖' : '🧑'}</span>
+            <span class="font-semibold text-sm text-white">${p.pseudo}</span>
+            ${p.uid === roomData.hostId ? '<span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">HÔTE</span>' : ''}
+          </div>
+          <span class="text-xs text-emerald-400 font-medium">Prêt</span>
+        `;
+        listEl.appendChild(row);
+      });
+
+      // Paramètres
+      const roundsSlider = document.getElementById('setting-rounds');
+      const roundsVal = document.getElementById('setting-rounds-val');
+      roundsSlider.value = roomData.settings.maxRounds;
+      roundsVal.textContent = roomData.settings.maxRounds;
+      roundsSlider.disabled = !isHost;
+
+      const btnYes = document.getElementById('btn-powers-yes');
+      const btnNo = document.getElementById('btn-powers-no');
+      if (roomData.settings.powersEnabled) {
+        btnYes.className = "py-2.5 px-3 rounded-xl font-semibold text-sm border transition cursor-pointer bg-emerald-500/20 border-emerald-500 text-emerald-300";
+        btnNo.className = "py-2.5 px-3 rounded-xl font-semibold text-sm border transition cursor-pointer bg-slate-800/80 border-slate-700 text-slate-400";
+      } else {
+        btnYes.className = "py-2.5 px-3 rounded-xl font-semibold text-sm border transition cursor-pointer bg-slate-800/80 border-slate-700 text-slate-400";
+        btnNo.className = "py-2.5 px-3 rounded-xl font-semibold text-sm border transition cursor-pointer bg-rose-500/20 border-rose-500 text-rose-300";
+      }
+
+      document.getElementById('host-controls').classList.toggle('hidden', !isHost);
+      document.getElementById('btn-add-bot').classList.toggle('hidden', !isHost);
+      document.getElementById('guest-wait-msg').classList.toggle('hidden', isHost);
+
+      const startBtn = document.getElementById('btn-start-game');
+      if (players.length >= 2) {
+        startBtn.disabled = false;
+        startBtn.textContent = `🚀 Lancer la partie (${players.length} joueurs)`;
+      } else {
+        startBtn.disabled = true;
+        startBtn.textContent = `🚀 Lancer la partie (Min. 2 joueurs)`;
+      }
+    }
+
+    async function addBotToLobby() {
+      if (!isHost || !currentRoomId) return;
+      const botId = `bot_${Math.floor(1000 + Math.random() * 9000)}`;
+      const botNames = ["Bot_Renard", "Bot_Bûcheron", "Bot_Lutin", "Bot_Voyageur"];
+      const name = botNames[Math.floor(Math.random() * botNames.length)];
+      await updateDoc(getRoomDoc(currentRoomId), {
+        [`players.${botId}`]: {
+          uid: botId,
+          pseudo: name,
+          isBot: true,
+          score: 0,
+          alive: true,
+          x: (Math.random() - 0.5) * 20,
+          y: 1.7,
+          z: (Math.random() - 0.5) * 20,
+          yaw: 0,
+          invisibleUntil: 0,
+          powersCountThisRound: 0
+        }
+      });
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. DÉROULEMENT D'UNE MANCHE, RÔLES, POUVOIRS & COLLISIONS
+    // -------------------------------------------------------------------------
+    async function startNewRound(roundNum) {
+      if (!isHost || !roomData) return;
+      const playerIds = Object.keys(roomData.players);
+      const chosenWolfId = playerIds[Math.floor(Math.random() * playerIds.length)];
+
+      const updates = {
+        status: 'playing',
+        currentRound: roundNum,
+        roundStartTime: Date.now(),
+        wolfId: chosenWolfId,
+        events: []
+      };
+
+      // Réinitialiser tous les joueurs pour la manche
+      playerIds.forEach((uid, idx) => {
+        const angle = (idx / playerIds.length) * Math.PI * 2;
+        const spawnX = uid === chosenWolfId ? 0 : Math.cos(angle) * 14;
+        const spawnZ = uid === chosenWolfId ? 0 : Math.sin(angle) * 14;
+        updates[`players.${uid}.alive`] = true;
+        updates[`players.${uid}.x`] = spawnX;
+        updates[`players.${uid}.y`] = 1.7;
+        updates[`players.${uid}.z`] = spawnZ;
+        updates[`players.${uid}.invisibleUntil`] = 0;
+        updates[`players.${uid}.powersCountThisRound`] = 0;
+      });
+
+      roundProcessedLock = false;
+      await updateDoc(getRoomDoc(currentRoomId), updates);
+    }
+
+    function onRoundStarted() {
+      roundProcessedLock = false;
+      lastSeenEventCount = 0;
+      document.getElementById('event-feed').innerHTML = '';
+      clearAllRemoteAvatars();
+
+      const me = roomData.players[currentUser.uid];
+      if (me) {
+        playerState.x = me.x;
+        playerState.y = 1.7;
+        playerState.z = me.z;
+        playerState.vy = 0;
+      }
+      playerState.invisibleUntil = 0;
+      playerState.speedBoostUntil = 0;
+      playerState.speedBoostMult = 1;
+      playerState.omniscienceUntil = 0;
+      playerState.powersUsed = { inv: 0, run: 0, pouf: 0, omni: 0 };
+
+      const amIWolf = roomData.wolfId === currentUser.uid;
+      const roleEl = document.getElementById('hud-role');
+      roleEl.textContent = amIWolf ? '🐺 Loup' : '🏡 Villageois';
+      roleEl.className = amIWolf
+        ? 'font-game text-lg sm:text-xl font-bold text-rose-400'
+        : 'font-game text-lg sm:text-xl font-bold text-emerald-400';
+
+      document.getElementById('hud-round').textContent = `${roomData.currentRound} / ${roomData.settings.maxRounds}`;
+      document.getElementById('pointer-lock-banner').classList.toggle('hidden', isPointerLocked);
+
+      renderPowersHUD();
+      playSound('run');
+
+      // Démarrer l'IA des bots si l'utilisateur est l'hôte
+      if (isHost) {
+        startBotAI();
+      }
+    }
+
+    function renderPowersHUD() {
+      const container = document.getElementById('hud-powers-container');
+      container.innerHTML = '';
+
+      if (!roomData || !roomData.settings.powersEnabled) return;
+      const me = roomData.players[currentUser.uid];
+      if (!me || !me.alive) return;
+
+      const amIWolf = roomData.wolfId === currentUser.uid;
+
+      if (!amIWolf) {
+        // 3 Pouvoirs des Villageois
+        const invLeft = 1 - playerState.powersUsed.inv;
+        const runLeft = 2 - playerState.powersUsed.run;
+        const poufLeft = 2 - playerState.powersUsed.pouf;
+
+        container.innerHTML = `
+          <button onclick="window._triggerPower(1)" class="pointer-events-auto glass-panel px-4 py-2.5 rounded-2xl flex items-center gap-2.5 border ${invLeft > 0 ? 'border-cyan-400/50 hover:bg-slate-800' : 'opacity-40 border-slate-700'} transition cursor-pointer">
+            <span class="px-2 py-0.5 rounded bg-slate-800 text-xs font-bold text-cyan-300">1</span>
+            <div class="text-left">
+              <div class="text-xs font-bold text-white">👻 Invisibilité</div>
+              <div class="text-[10px] text-slate-400">7s + Speed ×2 (${invLeft}/1)</div>
+            </div>
+          </button>
+          <button onclick="window._triggerPower(2)" class="pointer-events-auto glass-panel px-4 py-2.5 rounded-2xl flex items-center gap-2.5 border ${runLeft > 0 ? 'border-amber-400/50 hover:bg-slate-800' : 'opacity-40 border-slate-700'} transition cursor-pointer">
+            <span class="px-2 py-0.5 rounded bg-slate-800 text-xs font-bold text-amber-300">2</span>
+            <div class="text-left">
+              <div class="text-xs font-bold text-white">⚡ Run !</div>
+              <div class="text-[10px] text-slate-400">Speed ×2.5 (${runLeft}/2)</div>
+            </div>
+          </button>
+          <button onclick="window._triggerPower(3)" class="pointer-events-auto glass-panel px-4 py-2.5 rounded-2xl flex items-center gap-2.5 border ${poufLeft > 0 ? 'border-purple-400/50 hover:bg-slate-800' : 'opacity-40 border-slate-700'} transition cursor-pointer">
+            <span class="px-2 py-0.5 rounded bg-slate-800 text-xs font-bold text-purple-300">3</span>
+            <div class="text-left">
+              <div class="text-xs font-bold text-white">🌀 Pouf !</div>
+              <div class="text-[10px] text-slate-400">Échange Loup (${poufLeft}/2)</div>
+            </div>
+          </button>
+        `;
+      } else {
+        // Pouvoir du Loup : Omniscience
+        const omniLeft = 2 - playerState.powersUsed.omni;
+        container.innerHTML = `
+          <button onclick="window._triggerPower(1)" class="pointer-events-auto glass-panel px-5 py-3 rounded-2xl flex items-center gap-3 border ${omniLeft > 0 ? 'border-rose-500/60 hover:bg-slate-800' : 'opacity-40 border-slate-700'} transition cursor-pointer">
+            <span class="px-2.5 py-0.5 rounded bg-rose-950 text-xs font-bold text-rose-300">1 / E</span>
+            <div class="text-left">
+              <div class="text-sm font-bold text-white">👁️ Omniscience</div>
+              <div class="text-[11px] text-slate-300">Localise les villageois + Speed ×1.5 (3s) • (${omniLeft}/2)</div>
+            </div>
+          </button>
+        `;
+      }
+    }
+
+    window._triggerPower = (slot) => triggerPower(slot);
+
+    async function triggerPower(slot) {
+      if (!roomData || roomData.status !== 'playing' || !roomData.settings.powersEnabled) return;
+      const me = roomData.players[currentUser.uid];
+      if (!me || !me.alive) return;
+
+      const now = Date.now();
+      const elapsed = (now - roomData.roundStartTime) / 1000;
+      const amIWolf = roomData.wolfId === currentUser.uid;
+
+      // Le Loup ne peut pas utiliser son pouvoir pendant ses 10s d'écran noir
+      if (amIWolf && elapsed < 10) return;
+
+      if (!amIWolf) {
+        if (slot === 1 && playerState.powersUsed.inv < 1) {
+          playerState.powersUsed.inv++;
+          playerState.invisibleUntil = now + 7000;
+          playerState.speedBoostUntil = now + 7000;
+          playerState.speedBoostMult = 2.0;
+          playSound('power');
+          showToast("👻 Invisibilité activée pendant 7s (Speed ×2) !", "green");
+          renderPowersHUD();
+          await updateDoc(getRoomDoc(currentRoomId), {
+            [`players.${currentUser.uid}.invisibleUntil`]: playerState.invisibleUntil,
+            [`players.${currentUser.uid}.powersCountThisRound`]: increment(1)
+          });
+        } else if (slot === 2 && playerState.powersUsed.run < 2) {
+          playerState.powersUsed.run++;
+          playerState.speedBoostUntil = now + 4000;
+          playerState.speedBoostMult = 2.5;
+          playSound('power');
+          showToast("⚡ Run ! Vitesse ×2.5 pendant 4s !", "amber");
+          renderPowersHUD();
+          await updateDoc(getRoomDoc(currentRoomId), {
+            [`players.${currentUser.uid}.powersCountThisRound`]: increment(1)
+          });
+        } else if (slot === 3 && playerState.powersUsed.pouf < 2) {
+          const wolf = roomData.players[roomData.wolfId];
+          if (!wolf) return;
+          playerState.powersUsed.pouf++;
+
+          const oldMyX = playerState.x;
+          const oldMyZ = playerState.z;
+          const wolfX = wolf.x;
+          const wolfZ = wolf.z;
+
+          // Téléportation locale instantanée à la position du Loup
+          playerState.x = wolfX;
+          playerState.z = wolfZ;
+          triggerScreenFlash('flash-pouf');
+          playSound('pouf');
+          showToast("🌀 Pouf ! Échange de position avec le Loup !", "amber");
+          renderPowersHUD();
+
+          await updateDoc(getRoomDoc(currentRoomId), {
+            [`players.${currentUser.uid}.x`]: wolfX,
+            [`players.${currentUser.uid}.z`]: wolfZ,
+            [`players.${currentUser.uid}.powersCountThisRound`]: increment(1),
+            [`players.${roomData.wolfId}.x`]: oldMyX,
+            [`players.${roomData.wolfId}.z`]: oldMyZ,
+            events: arrayUnion({
+              type: 'pouf',
+              text: `🌀 ${me.pseudo} a fait POUF ! Échange de place avec le Loup !`,
+              wolfId: roomData.wolfId,
+              newWolfX: oldMyX,
+              newWolfZ: oldMyZ,
+              ts: now
+            })
+          });
+        }
+      } else {
+        // Loup : Omniscience
+        if (slot === 1 && playerState.powersUsed.omni < 2) {
+          playerState.powersUsed.omni++;
+          playerState.omniscienceUntil = now + 3000;
+          playerState.speedBoostUntil = now + 3000;
+          playerState.speedBoostMult = 1.5;
+          playSound('power');
+          showToast("👁️ Omniscience ! Direction des villageois révélée + Speed ×1.5 !", "red");
+          renderPowersHUD();
+        }
+      }
+    }
+
+    function triggerScreenFlash(cls) {
+      const fx = document.getElementById('screen-fx');
+      fx.classList.remove('flash-pouf');
+      void fx.offsetWidth;
+      fx.classList.add(cls);
+    }
+
+    function pushEventFeed(text, type) {
+      const feed = document.getElementById('event-feed');
+      const item = document.createElement('div');
+      const color = type === 'catch' ? 'border-rose-500/60 text-rose-200'
+        : type === 'pouf' ? 'border-purple-500/60 text-purple-200'
+        : 'border-amber-500/60 text-amber-200';
+      item.className = `glass-panel px-3.5 py-2 rounded-xl text-xs font-semibold border ${color}`;
+      item.textContent = text;
+      feed.appendChild(item);
+      setTimeout(() => item.remove(), 5000);
+    }
+
+    function updateHUDPlayersInfo() {
+      if (!roomData) return;
+      const players = Object.values(roomData.players || {});
+      const aliveVillagers = players.filter(p => p.uid !== roomData.wolfId && p.alive);
+      document.getElementById('hud-alive-count').innerHTML =
+        `Villageois en vie : <span class="text-emerald-400 font-bold">${aliveVillagers.length}</span>`;
+
+      // Mise à jour du tableau des scores (Tab)
+      const sorted = [...players].sort((a, b) => b.score - a.score);
+      const sb = document.getElementById('scoreboard-rows');
+      sb.innerHTML = sorted.map((p, i) => `
+        <div class="flex items-center justify-between bg-slate-900/80 px-4 py-2.5 rounded-xl border border-slate-800">
+          <div class="flex items-center gap-2.5">
+            <span class="font-bold text-amber-400 w-5">#${i + 1}</span>
+            <span class="font-semibold text-white">${p.pseudo}</span>
+            <span class="text-xs px-2 py-0.5 rounded ${p.uid === roomData.wolfId ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}">
+              ${p.uid === roomData.wolfId ? '🐺 Loup' : (p.alive ? '🏡 Caché' : '👻 Attrapé')}
+            </span>
+          </div>
+          <span class="font-game font-bold text-lg text-amber-300">${p.score} pts</span>
+        </div>
+      `).join('');
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. INTELLIGENCE ARTIFICIELLE DES BOTS (POUR TESTER SEUL OU COMPLÉTER)
+    // -------------------------------------------------------------------------
+    function startBotAI() {
+      if (botInterval) clearInterval(botInterval);
+      botInterval = setInterval(async () => {
+        if (!isHost || !roomData || roomData.status !== 'playing') {
+          clearInterval(botInterval);
+          return;
+        }
+        const now = Date.now();
+        const elapsed = (now - roomData.roundStartTime) / 1000;
+        const players = roomData.players;
+        const wolf = players[roomData.wolfId];
+        if (!wolf) return;
+
+        const updates = {};
+        let hasBotChanges = false;
+
+        Object.values(players).forEach(p => {
+          if (!p.isBot || !p.alive) return;
+          hasBotChanges = true;
+
+          if (p.uid === roomData.wolfId) {
+            // Bot Loup attend 10s puis chasse le villageois visible le plus proche
+            if (elapsed < 10) return;
+            const targets = Object.values(players).filter(v => v.uid !== p.uid && v.alive && (v.invisibleUntil || 0) < now);
+            if (targets.length > 0) {
+              targets.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+              const t = targets[0];
+              const angle = Math.atan2(t.z - p.z, t.x - p.x);
+              const speedMult = elapsed > 70 ? 2.0 : 1.0;
+              const step = 0.85 * speedMult;
+              updates[`players.${p.uid}.x`] = Math.max(-74, Math.min(74, p.x + Math.cos(angle) * step));
+              updates[`players.${p.uid}.z`] = Math.max(-74, Math.min(74, p.z + Math.sin(angle) * step));
+              updates[`players.${p.uid}.yaw`] = -angle - Math.PI / 2;
             }
-
-            if (!playerName) {
-                return <PlayerNameScreen onSubmit={savePlayerName} />;
+          } else {
+            // Bot Villageois fuit le Loup
+            const distWolf = Math.hypot(wolf.x - p.x, wolf.z - p.z);
+            let moveAngle = (now / 2500 + p.pseudo.length) % (Math.PI * 2);
+            if (distWolf < 28) {
+              moveAngle = Math.atan2(p.z - wolf.z, p.x - wolf.x);
             }
+            const step = 0.65;
+            updates[`players.${p.uid}.x`] = Math.max(-74, Math.min(74, p.x + Math.cos(moveAngle) * step));
+            updates[`players.${p.uid}.z`] = Math.max(-74, Math.min(74, p.z + Math.sin(moveAngle) * step));
+            updates[`players.${p.uid}.yaw`] = -moveAngle - Math.PI / 2;
+          }
+        });
 
-            return (
-                <>
-                    {screen === 'menu' && <MainMenu setScreen={setScreen} />}
-                    {screen === 'create' && (
-                        <CreateGameScreen 
-                            playerName={playerName}
-                            playerId={playerId}
-                            setScreen={setScreen}
-                            setGameId={setGameId}
-                        />
-                    )}
-                    {screen === 'join' && (
-                        <JoinGameScreen 
-                            playerName={playerName}
-                            playerId={playerId}
-                            setScreen={setScreen}
-                            setGameId={setGameId}
-                        />
-                    )}
-                    {screen === 'lobby' && (
-                        <LobbyScreen 
-                            gameId={gameId}
-                            playerName={playerName}
-                            playerId={playerId}
-                            setScreen={setScreen}
-                        />
-                    )}
-                    {screen === 'game' && (
-                        <GameScreen 
-                            gameId={gameId}
-                            playerName={playerName}
-                            playerId={playerId}
-                            setScreen={setScreen}
-                        />
-                    )}
-                </>
-            );
+        if (hasBotChanges) {
+          await updateDoc(getRoomDoc(currentRoomId), updates);
+        }
+      }, 220);
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. FIN DE MANCHE & CALCUL DES POINTS
+    // -------------------------------------------------------------------------
+    async function finalizeCurrentRound() {
+      if (!isHost || roundProcessedLock || !roomData) return;
+      roundProcessedLock = true;
+
+      const players = roomData.players;
+      const updates = {};
+
+      // Chaque villageois encore en vie gagne 20 pts - 2 pts par pouvoir utilisé
+      Object.values(players).forEach(p => {
+        if (p.uid !== roomData.wolfId && p.alive) {
+          const used = p.powersCountThisRound || 0;
+          const gained = Math.max(0, 20 - (used * 2));
+          updates[`players.${p.uid}.score`] = (p.score || 0) + gained;
+        }
+      });
+
+      const isFinalRound = roomData.currentRound >= roomData.settings.maxRounds;
+      updates.status = isFinalRound ? 'finished' : 'round_end';
+
+      await updateDoc(getRoomDoc(currentRoomId), updates);
+
+      // Si ce n'est pas le dernier round, lancer le suivant après 6 secondes
+      if (!isFinalRound) {
+        setTimeout(() => {
+          if (isHost && roomData && roomData.status === 'round_end') {
+            startNewRound(roomData.currentRound + 1);
+          }
+        }, 6000);
+      }
+    }
+
+    function renderRoundEndUI() {
+      if (!roomData) return;
+      const isFinished = roomData.status === 'finished';
+      document.getElementById('round-end-badge').textContent = isFinished
+        ? '🏆 Partie Terminée - Podium Final'
+        : `Fin de la Manche ${roomData.currentRound} / ${roomData.settings.maxRounds}`;
+      document.getElementById('round-end-title').textContent = isFinished
+        ? 'Classement Final !'
+        : 'Résultats de la manche';
+      document.getElementById('round-end-desc').textContent = isFinished
+        ? 'Bravo à tous les joueurs ! Voici le podium de la partie :'
+        : 'Les villageois survivants ont reçu +20 pts (-2 pts par pouvoir utilisé).';
+
+      const players = Object.values(roomData.players || {}).sort((a, b) => b.score - a.score);
+      const container = document.getElementById('round-end-scores');
+      container.innerHTML = players.map((p, idx) => {
+        const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+        return `
+          <div class="flex items-center justify-between bg-slate-900/90 px-4 py-3 rounded-2xl border ${idx === 0 ? 'border-amber-400/60' : 'border-slate-800'}">
+            <div class="flex items-center gap-3">
+              <span class="text-xl font-bold">${medal}</span>
+              <div>
+                <div class="font-bold text-white text-sm">${p.pseudo}</div>
+                <div class="text-[11px] text-slate-400">${p.uid === roomData.wolfId ? 'Était le Loup' : (p.alive ? 'A survécu !' : 'Attrapé')}</div>
+              </div>
+            </div>
+            <div class="font-game text-xl font-bold text-amber-400">${p.score} pts</div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('round-end-footer').classList.toggle('hidden', isFinished);
+      document.getElementById('btn-back-to-menu-final').classList.toggle('hidden', !isFinished);
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. BOUCLE D'ANIMATION 3D, DÉPLACEMENTS, COLLISIONS & SYNCHRONISATION
+    // -------------------------------------------------------------------------
+    let lastFrameTime = performance.now();
+    let lastCountdownSec = -1;
+    let sprintAlertTriggered = false;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const nowPerf = performance.now();
+      const dt = Math.min((nowPerf - lastFrameTime) / 1000, 0.1);
+      lastFrameTime = nowPerf;
+
+      // Légère ondulation de l'eau du lac
+      if (lakeMesh) {
+        lakeMesh.position.y = 0.08 + Math.sin(nowPerf * 0.002) * 0.02;
+      }
+
+      if (!roomData || roomData.status !== 'playing') {
+        // Caméra orbitale panoramique sur le menu et le lobby
+        const t = nowPerf * 0.00018;
+        camera.position.set(Math.cos(t) * 48, 22, Math.sin(t) * 48);
+        camera.lookAt(0, 2, 0);
+        renderer.render(scene, camera);
+        return;
+      }
+
+      const now = Date.now();
+      const elapsed = (now - roomData.roundStartTime) / 1000;
+      const totalDuration = 90; // 10s cachette + 60s chasse normale + 20s sprint final
+      const amIWolf = roomData.wolfId === currentUser.uid;
+      const me = roomData.players[currentUser.uid];
+
+      // 1. GESTION DU CHRONOMÈTRE & PHASES
+      const timerEl = document.getElementById('hud-timer');
+      const phaseEl = document.getElementById('hud-phase-label');
+      const blindOverlay = document.getElementById('wolf-blind-overlay');
+      const screenFx = document.getElementById('screen-fx');
+
+      if (elapsed < 10) {
+        // Phase 1 : 10 secondes de compte à rebours
+        const rem = Math.ceil(10 - elapsed);
+        timerEl.textContent = `0:${rem < 10 ? '0' + rem : rem}`;
+        phaseEl.textContent = amIWolf ? "Attends le signal..." : "Cache-toi vite !";
+        sprintAlertTriggered = false;
+        screenFx.classList.remove('pulse-danger');
+
+        if (amIWolf) {
+          blindOverlay.classList.remove('hidden');
+          document.getElementById('wolf-countdown-number').textContent = rem > 0 ? rem : "RUN !";
+          if (rem !== lastCountdownSec) {
+            lastCountdownSec = rem;
+            playSound('tick');
+          }
+        } else {
+          blindOverlay.classList.add('hidden');
+        }
+      } else {
+        // Phase 2 & 3 : Chasse (1m20 = 80s)
+        blindOverlay.classList.add('hidden');
+        const huntRemaining = Math.max(0, Math.ceil(totalDuration - elapsed));
+        const mins = Math.floor(huntRemaining / 60);
+        const secs = huntRemaining % 60;
+        timerEl.textContent = `${mins}:${secs < 10 ? '0' + secs : secs}`;
+
+        const isFinalSprint = elapsed >= 70; // 20 dernières secondes
+        if (isFinalSprint) {
+          phaseEl.textContent = "🔥 SPRINT FINAL (Loup ×2)";
+          phaseEl.className = "text-[11px] uppercase tracking-wider text-rose-400 font-bold animate-pulse";
+          screenFx.classList.add('pulse-danger');
+          if (!sprintAlertTriggered) {
+            sprintAlertTriggered = true;
+            playSound('sprint');
+            showToast("⚠️ 20 dernières secondes ! Le Loup passe en Speed ×2 !", "red");
+          }
+        } else {
+          phaseEl.textContent = "🐺 Chasse en cours";
+          phaseEl.className = "text-[11px] uppercase tracking-wider text-amber-400 font-bold";
+          screenFx.classList.remove('pulse-danger');
         }
 
-        function PlayerNameScreen({ onSubmit }) {
-            const [name, setName] = useState('');
+        // Vérifier fin de manche (temps écoulé ou tous les villageois attrapés)
+        const aliveVillagers = Object.values(roomData.players).filter(p => p.uid !== roomData.wolfId && p.alive);
+        if (isHost && (elapsed >= totalDuration || aliveVillagers.length === 0)) {
+          finalizeCurrentRound();
+        }
+      }
 
-            const handleSubmit = (e) => {
-                e.preventDefault();
-                if (name.trim()) {
-                    onSubmit(name.trim());
-                }
-            };
-
-            return (
-                <div className="menu-container">
-                    <h1 className="title">🐺 Loup vs Villageois</h1>
-                    <form onSubmit={handleSubmit} style={{display: 'flex', flexDirection: 'column', gap: '1rem'}}>
-                        <input
-                            type="text"
-                            placeholder="Votre nom..."
-                            value={name}
-                            onChange={(e) => setName(e.target.value)}
-                            style={{padding: '1rem', fontSize: '1.2rem', borderRadius: '8px', border: 'none', minWidth: '300px'}}
-                            autoFocus
-                            maxLength={15}
-                        />
-                        <button type="submit" className="btn btn-primary">Commencer</button>
-                    </form>
-                </div>
-            );
+      // 2. DÉPLACEMENT DU JOUEUR LOCAL (SAUF LE LOUP PENDANT LES 10 PREMIÈRES SECONDES)
+      const canMove = !(amIWolf && elapsed < 10);
+      if (canMove) {
+        let baseSpeed = 8.5;
+        if (amIWolf) {
+          // Loup : speed * 1 pendant 60s, puis speed * 2 pendant les 20 dernières secondes
+          baseSpeed = elapsed >= 70 ? 17.0 : 8.5;
+        } else if (me && !me.alive) {
+          // Mode spectateur rapide si attrapé
+          baseSpeed = 14.0;
         }
 
-        function MainMenu({ setScreen }) {
-            return (
-                <div className="menu-container">
-                    <h1 className="title">🐺 Loup vs Villageois</h1>
-                    <div className="menu-buttons">
-                        <button className="btn btn-primary" onClick={() => setScreen('create')}>
-                            Créer une partie
-                        </button>
-                        <button className="btn btn-secondary" onClick={() => setScreen('join')}>
-                            Rejoindre une partie
-                        </button>
-                    </div>
-                </div>
-            );
+        // Bonus vitesse d'un pouvoir actif
+        if (now < playerState.speedBoostUntil) {
+          baseSpeed *= playerState.speedBoostMult;
         }
 
-        function CreateGameScreen({ playerName, playerId, setScreen, setGameId }) {
-            const [rounds, setRounds] = useState(3);
-            const [atouts, setAtouts] = useState(true);
-            const [creating, setCreating] = useState(false);
+        const forwardX = -Math.sin(playerState.yaw);
+        const forwardZ = -Math.cos(playerState.yaw);
+        const rightX = Math.cos(playerState.yaw);
+        const rightZ = -Math.sin(playerState.yaw);
 
-            const handleCreate = async () => {
-                setCreating(true);
-                const id = Math.random().toString(36).substr(2, 6).toUpperCase();
-                
-                const game = {
-                    id,
-                    host: playerId,
-                    rounds: parseInt(rounds),
-                    atouts,
-                    players: {
-                        [playerId]: {
-                            id: playerId,
-                            name: playerName,
-                            score: 0
-                        }
-                    },
-                    status: 'waiting',
-                    createdAt: Date.now()
-                };
+        let moveX = 0;
+        let moveZ = 0;
+        if (keys.w) { moveX += forwardX; moveZ += forwardZ; }
+        if (keys.s) { moveX -= forwardX; moveZ -= forwardZ; }
+        if (keys.d) { moveX += rightX; moveZ += rightZ; }
+        if (keys.a) { moveX -= rightX; moveZ -= rightZ; }
 
-                try {
-                    await database.ref('games/' + id).set(game);
-                    setGameId(id);
-                    setScreen('lobby');
-                } catch (error) {
-                    console.error('Erreur création:', error);
-                    alert('Erreur lors de la création de la partie: ' + error.message);
-                    setCreating(false);
-                }
-            };
+        const len = Math.hypot(moveX, moveZ);
+        if (len > 0) {
+          moveX = (moveX / len) * baseSpeed * dt;
+          moveZ = (moveZ / len) * baseSpeed * dt;
 
-            return (
-                <div className="lobby-container">
-                    <div className="lobby-header">
-                        <h1 className="title" style={{fontSize: '3rem'}}>Créer une partie</h1>
-                    </div>
-                    <div className="lobby-content">
-                        <div className="settings-grid">
-                            <div className="setting-item">
-                                <label>Nombre de rounds :</label>
-                                <select value={rounds} onChange={(e) => setRounds(e.target.value)}>
-                                    <option value="1">1 round</option>
-                                    <option value="2">2 rounds</option>
-                                    <option value="3">3 rounds</option>
-                                    <option value="4">4 rounds</option>
-                                    <option value="5">5 rounds</option>
-                                </select>
-                            </div>
-                            <div className="setting-item">
-                                <label>Atouts :</label>
-                                <select value={atouts} onChange={(e) => setAtouts(e.target.value === 'true')}>
-                                    <option value="true">Oui</option>
-                                    <option value="false">Non</option>
-                                </select>
-                            </div>
-                        </div>
-                        <div style={{display: 'flex', gap: '1rem', justifyContent: 'center'}}>
-                            <button className="btn btn-back" onClick={() => setScreen('menu')}>
-                                Retour
-                            </button>
-                            <button 
-                                className="btn btn-primary" 
-                                onClick={handleCreate}
-                                disabled={creating}
-                            >
-                                {creating ? 'Création...' : 'Créer la partie'}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            );
+          // Résolution collisions glissantes sur X puis Z
+          const nextX = playerState.x + moveX;
+          if (!checkCollision(nextX, playerState.z, 0.55)) {
+            playerState.x = nextX;
+          }
+          const nextZ = playerState.z + moveZ;
+          if (!checkCollision(playerState.x, nextZ, 0.55)) {
+            playerState.z = nextZ;
+          }
         }
 
-        function JoinGameScreen({ playerName, playerId, setScreen, setGameId }) {
-            const [games, setGames] = useState([]);
-            const [loading, setLoading] = useState(true);
+        // Saut & Gravité
+        if (keys.space && playerState.isGrounded) {
+          playerState.vy = 7.2;
+          playerState.isGrounded = false;
+        }
+        playerState.vy -= 19.5 * dt;
+        playerState.y += playerState.vy * dt;
+        if (playerState.y <= 1.7) {
+          playerState.y = 1.7;
+          playerState.vy = 0;
+          playerState.isGrounded = true;
+        }
+      }
 
-            useEffect(() => {
-                const gamesRef = database.ref('games');
-                
-                const listener = gamesRef.on('value', (snapshot) => {
-                    const data = snapshot.val();
-                    if (data) {
-                        const gamesList = Object.values(data).filter(game => 
-                            game.status === 'waiting' && 
-                            Object.keys(game.players).length < 8
-                        );
-                        setGames(gamesList);
-                    } else {
-                        setGames([]);
-                    }
-                    setLoading(false);
-                });
+      // Positionner la caméra première personne
+      camera.position.set(playerState.x, playerState.y, playerState.z);
+      camera.rotation.y = playerState.yaw;
+      camera.rotation.x = playerState.pitch;
 
-                return () => gamesRef.off('value', listener);
-            }, []);
+      // 3. MISE À JOUR DES AVATARS 3D DES AUTRES JOUEURS & OMNISCIENCE
+      updateRemoteAvatarsAndIndicators(now, amIWolf);
 
-            const handleJoin = async (game) => {
-                if (game.players[playerId]) {
-                    setGameId(game.id);
-                    setScreen('lobby');
-                    return;
-                }
+      // 4. DÉTECTION DE CAPTURE PAR LE LOUP (SI JE SUIS LE LOUP EN PHASE DE CHASSE)
+      if (amIWolf && elapsed >= 10) {
+        checkWolfCatch(now, elapsed);
+      }
 
-                try {
-                    await database.ref(`games/${game.id}/players/${playerId}`).set({
-                        id: playerId,
-                        name: playerName,
-                        score: 0
-                    });
-                    setGameId(game.id);
-                    setScreen('lobby');
-                } catch (error) {
-                    alert('Erreur lors de la connexion: ' + error.message);
-                }
-            };
+      // 5. SYNCHRONISATION POSITION VERS FIREBASE (toutes les ~110ms)
+      if (now - lastSyncTime > 110 && me) {
+        lastSyncTime = now;
+        updateDoc(getRoomDoc(currentRoomId), {
+          [`players.${currentUser.uid}.x`]: Number(playerState.x.toFixed(2)),
+          [`players.${currentUser.uid}.y`]: Number(playerState.y.toFixed(2)),
+          [`players.${currentUser.uid}.z`]: Number(playerState.z.toFixed(2)),
+          [`players.${currentUser.uid}.yaw`]: Number(playerState.yaw.toFixed(2))
+        }).catch(() => {});
+      }
 
-            return (
-                <div className="lobby-container">
-                    <div className="lobby-header">
-                        <h1 className="title" style={{fontSize: '3rem'}}>Parties disponibles</h1>
-                    </div>
-                    <div className="lobby-content">
-                        {loading ? (
-                            <>
-                                <div className="loading-spinner"></div>
-                                <p style={{textAlign: 'center', fontSize: '1.3rem'}}>Chargement...</p>
-                            </>
-                        ) : games.length === 0 ? (
-                            <p style={{textAlign: 'center', fontSize: '1.3rem'}}>Aucune partie disponible</p>
-                        ) : (
-                            <div className="game-list">
-                                {games.map(game => (
-                                    <div key={game.id} className="game-item">
-                                        <div className="game-info">
-                                            <h3 style={{fontSize: '1.5rem', marginBottom: '0.5rem'}}>
-                                                Partie #{game.id}
-                                            </h3>
-                                            <p>Joueurs: {Object.keys(game.players).length}/8</p>
-                                            <p>Rounds: {game.rounds} | Atouts: {game.atouts ? 'Oui' : 'Non'}</p>
-                                        </div>
-                                        <button 
-                                            className="btn btn-primary"
-                                            onClick={() => handleJoin(game)}
-                                        >
-                                            Rejoindre
-                                        </button>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                        <button 
-                            className="btn btn-back" 
-                            onClick={() => setScreen('menu')}
-                            style={{marginTop: '2rem'}}
-                        >
-                            Retour
-                        </button>
-                    </div>
-                </div>
-            );
+      renderer.render(scene, camera);
+    }
+
+    function checkCollision(px, pz, radius) {
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (px + radius > c.minX && px - radius < c.maxX &&
+            pz + radius > c.minZ && pz - radius < c.maxZ) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function updateRemoteAvatarsAndIndicators(now, amIWolf) {
+      const players = roomData.players || {};
+      const omniContainer = document.getElementById('omniscience-indicators');
+      omniContainer.innerHTML = '';
+      const omniActive = amIWolf && now < playerState.omniscienceUntil;
+
+      Object.values(players).forEach(p => {
+        if (p.uid === currentUser.uid) return;
+        const pIsWolf = p.uid === roomData.wolfId;
+
+        let av = remoteAvatars[p.uid];
+        if (!av || av.isWolf !== pIsWolf) {
+          if (av) scene.remove(av.group);
+          av = createPlayerAvatar(p.uid, p.pseudo, pIsWolf);
         }
 
-        function LobbyScreen({ gameId, playerName, playerId, setScreen }) {
-            const [game, setGame] = useState(null);
+        // Interpolation fluide de la position
+        av.group.position.lerp(new THREE.Vector3(p.x, 0, p.z), 0.28);
+        av.group.rotation.y = p.yaw || 0;
 
-            useEffect(() => {
-                const gameRef = database.ref('games/' + gameId);
-                
-                const listener = gameRef.on('value', (snapshot) => {
-                    const gameData = snapshot.val();
-                    if (gameData) {
-                        setGame(gameData);
-                        
-                        if (gameData.status === 'playing') {
-                            setScreen('game');
-                        }
-                    } else {
-                        alert('La partie n\'existe plus');
-                        setScreen('menu');
-                    }
-                });
+        // Visibilité : caché si mort ou si villageois invisible vu par le Loup
+        const isInvisibleToMe = amIWolf && !pIsWolf && (p.invisibleUntil || 0) > now;
+        av.group.visible = p.alive && !isInvisibleToMe;
 
-                return () => gameRef.off('value', listener);
-            }, [gameId]);
+        // Indicateurs directionnels Omniscience pour le Loup
+        if (omniActive && !pIsWolf && p.alive) {
+          const dx = p.x - playerState.x;
+          const dz = p.z - playerState.z;
+          const dist = Math.round(Math.hypot(dx, dz));
+          const worldAngle = Math.atan2(-dx, -dz);
+          let relAngle = worldAngle - playerState.yaw;
+          while (relAngle > Math.PI) relAngle -= Math.PI * 2;
+          while (relAngle < -Math.PI) relAngle += Math.PI * 2;
 
-            const handleStart = async () => {
-                if (!game || Object.keys(game.players).length < 2) {
-                    alert('Il faut au moins 2 joueurs pour commencer');
-                    return;
-                }
+          const screenX = 50 + Math.sin(-relAngle) * 36;
+          const screenY = 50 - Math.cos(relAngle) * 32;
 
-                try {
-                    await database.ref(`games/${gameId}`).update({
-                        status: 'playing',
-                        currentRound: 1
-                    });
-                } catch (error) {
-                    alert('Erreur au démarrage: ' + error.message);
-                }
-            };
-
-            const handleLeave = async () => {
-                if (!game) return;
-
-                try {
-                    await database.ref(`games/${gameId}/players/${playerId}`).remove();
-                    
-                    const snapshot = await database.ref(`games/${gameId}/players`).once('value');
-                    const remainingPlayers = snapshot.val();
-                    
-                    if (!remainingPlayers || Object.keys(remainingPlayers).length === 0) {
-                        await database.ref(`games/${gameId}`).remove();
-                    } else if (game.host === playerId) {
-                        const newHost = Object.keys(remainingPlayers)[0];
-                        await database.ref(`games/${gameId}/host`).set(newHost);
-                    }
-                    
-                    setScreen('menu');
-                } catch (error) {
-                    console.error('Erreur en quittant:', error);
-                    setScreen('menu');
-                }
-            };
-
-            if (!game) {
-                return (
-                    <div className="menu-container">
-                        <div className="loading-spinner"></div>
-                        <p style={{color: 'white', marginTop: '1rem'}}>Chargement...</p>
-                    </div>
-                );
-            }
-
-            const isHost = game.host === playerId;
-            const playersList = Object.values(game.players);
-
-            return (
-                <div className="lobby-container">
-                    <div className="lobby-header">
-                        <h1 className="title" style={{fontSize: '3rem'}}>Salon - #{gameId}</h1>
-                    </div>
-                    <div className="lobby-content">
-                        <div className="players-list">
-                            <h2 style={{marginBottom: '1rem', fontSize: '1.5rem'}}>
-                                Joueurs ({playersList.length}/8)
-                            </h2>
-                            {playersList.map(player => (
-                                <div key={player.id} className="player-item">
-                                    <span style={{fontSize: '1.2rem'}}>
-                                        {player.name} {player.id === game.host && '👑'}
-                                    </span>
-                                </div>
-                            ))}
-                        </div>
-                        
-                        <div style={{marginBottom: '2rem', textAlign: 'center'}}>
-                            <p style={{fontSize: '1.2rem'}}>Rounds: {game.rounds}</p>
-                            <p style={{fontSize: '1.2rem'}}>Atouts: {game.atouts ? 'Oui' : 'Non'}</p>
-                        </div>
-
-                        <div style={{display: 'flex', gap: '1rem', justifyContent: 'center'}}>
-                            <button className="btn btn-back" onClick={handleLeave}>
-                                Quitter
-                            </button>
-                            {isHost && (
-                                <button 
-                                    className="btn btn-primary"
-                                    onClick={handleStart}
-                                    disabled={playersList.length < 2}
-                                >
-                                    Démarrer la partie
-                                </button>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            );
+          const badge = document.createElement('div');
+          badge.className = "fixed -translate-x-1/2 -translate-y-1/2 px-3 py-1.5 rounded-full bg-rose-600/90 border border-white text-white text-xs font-bold shadow-lg flex items-center gap-1.5";
+          badge.style.left = `${Math.max(10, Math.min(90, screenX))}%`;
+          badge.style.top = `${Math.max(15, Math.min(85, screenY))}%`;
+          badge.innerHTML = `<span>🎯 ${p.pseudo}</span><span class="text-amber-200">${dist}m</span>`;
+          omniContainer.appendChild(badge);
         }
+      });
+    }
 
-        function GameScreen({ gameId, playerName, playerId, setScreen }) {
-            const [game, setGame] = useState(null);
-            const [countdown, setCountdown] = useState(null);
-            const [gameTime, setGameTime] = useState(0);
-            const [positions, setPositions] = useState({});
-            const [wolf, setWolf] = useState(null);
-            const [roundEnded, setRoundEnded] = useState(false);
-            const [gameEnded, setGameEnded] = useState(false);
-            const [powers, setPowers] = useState({
-                invisibility: 1,
-                run: 2,
-                pouf: 2,
-                omniscience: 2
+    const catchingLock = {};
+    async function checkWolfCatch(now, elapsed) {
+      const players = roomData.players || {};
+      const ptsAwarded = elapsed < 70 ? 10 : 5; // 10 pts avant 1m, 5 pts pendant les 20s finales
+
+      for (const p of Object.values(players)) {
+        if (p.uid === currentUser.uid || !p.alive) continue;
+        if (catchingLock[p.uid]) continue;
+
+        const dist = Math.hypot(p.x - playerState.x, p.z - playerState.z);
+        if (dist <= 2.15) {
+          catchingLock[p.uid] = true;
+          playSound('catch');
+          showToast(`🐺 Tu as attrapé ${p.pseudo} (+${ptsAwarded} pts) !`, "green");
+
+          try {
+            await updateDoc(getRoomDoc(currentRoomId), {
+              [`players.${p.uid}.alive`]: false,
+              [`players.${currentUser.uid}.score`]: increment(ptsAwarded),
+              events: arrayUnion({
+                type: 'catch',
+                text: `🐺 Le Loup a attrapé ${p.pseudo} (+${ptsAwarded} pts) !`,
+                ts: now
+              })
             });
-            const [activePower, setActivePower] = useState(null);
-            const [powerTimer, setPowerTimer] = useState(0);
-            const [directionIndicator, setDirectionIndicator] = useState(null);
-            const [caughtPlayers, setCaughtPlayers] = useState({});
-            const [usedPowersCount, setUsedPowersCount] = useState(0);
-
-            const keysPressed = useRef({});
-            const gameStartTime = useRef(null);
-
-            useEffect(() => {
-                const gameRef = database.ref('games/' + gameId);
-                
-                const listener = gameRef.on('value', (snapshot) => {
-                    const gameData = snapshot.val();
-                    if (gameData) {
-                        setGame(gameData);
-                        
-                        if (!wolf && gameData.wolf) {
-                            setWolf(gameData.wolf);
-                            if (gameData.wolf === playerId) {
-                                setCountdown(10);
-                            }
-                        }
-
-                        if (gameData.roundEnd) {
-                            setRoundEnded(true);
-                        }
-
-                        if (gameData.status === 'finished') {
-                            setGameEnded(true);
-                        }
-                    }
-                });
-
-                return () => gameRef.off('value', listener);
-            }, [gameId]);
-
-            useEffect(() => {
-                if (!game || wolf) return;
-
-                const initWolf = async () => {
-                    const playersList = Object.keys(game.players);
-                    const wolfIndex = Math.floor(Math.random() * playersList.length);
-                    const selectedWolf = playersList[wolfIndex];
-                    
-                    await database.ref(`games/${gameId}/wolf`).set(selectedWolf);
-                    setWolf(selectedWolf);
-
-                    const initialPositions = {};
-                    playersList.forEach(pId => {
-                        initialPositions[pId] = {
-                            x: Math.random() * (window.innerWidth - 200) + 100,
-                            y: Math.random() * (window.innerHeight - 200) + 100
-                        };
-                    });
-                    setPositions(initialPositions);
-                    gameStartTime.current = Date.now();
-                };
-
-                initWolf();
-            }, [game]);
-
-            useEffect(() => {
-                if (countdown !== null && countdown > 0) {
-                    const timer = setTimeout(() => setCountdown(countdown - 1), 1000);
-                    return () => clearTimeout(timer);
-                } else if (countdown === 0) {
-                    setCountdown(null);
-                    gameStartTime.current = Date.now();
-                }
-            }, [countdown]);
-
-            useEffect(() => {
-                if (countdown === null && !roundEnded && !gameEnded && gameStartTime.current) {
-                    const timer = setInterval(() => {
-                        const elapsed = Math.floor((Date.now() - gameStartTime.current) / 1000);
-                        setGameTime(elapsed);
-                    }, 100);
-                    return () => clearInterval(timer);
-                }
-            }, [countdown, roundEnded, gameEnded]);
-
-            useEffect(() => {
-                if (powerTimer > 0) {
-                    const timer = setTimeout(() => {
-                        setPowerTimer(powerTimer - 1);
-                        if (powerTimer === 1) {
-                            setActivePower(null);
-                        }
-                    }, 1000);
-                    return () => clearTimeout(timer);
-                }
-            }, [powerTimer]);
-
-            useEffect(() => {
-                const handleKeyDown = (e) => {
-                    keysPressed.current[e.key.toLowerCase()] = true;
-                };
-                const handleKeyUp = (e) => {
-                    keysPressed.current[e.key.toLowerCase()] = false;
-                };
-
-                window.addEventListener('keydown', handleKeyDown);
-                window.addEventListener('keyup', handleKeyUp);
-
-                return () => {
-                    window.removeEventListener('keydown', handleKeyDown);
-                    window.removeEventListener('keyup', handleKeyUp);
-                };
-            }, []);
-
-            useEffect(() => {
-                if (countdown === null && !roundEnded && !gameEnded && positions[playerId]) {
-                    const moveInterval = setInterval(movePlayer, 30);
-                    return () => clearInterval(moveInterval);
-                }
-            }, [countdown, roundEnded, gameEnded, positions, activePower, gameTime]);
-
-            useEffect(() => {
-                if (gameTime >= 80 && !roundEnded && !gameEnded && wolf === playerId) {
-                    const uncaughtCount = Object.keys(game.players).length - Object.keys(caughtPlayers).length - 1;
-                    if (uncaughtCount > 0) {
-                        endRound(0);
-                    }
-                }
-            }, [gameTime]);
-
-            const movePlayer = () => {
-                if (!positions[playerId] || caughtPlayers[playerId]) return;
-
-                let speed = 5;
-                const isWolf = wolf === playerId;
-
-                if (isWolf) {
-                    if (gameTime < 60) speed = 5;
-                    else if (gameTime < 80) speed = 10;
-                    
-                    if (activePower === 'omniscience') {
-                        speed = 7.5;
-                    }
-                } else {
-                    if (activePower === 'invisibility') {
-                        speed = 10;
-                    } else if (activePower === 'run') {
-                        speed = 12.5;
-                    }
-                }
-
-                let dx = 0;
-                let dy = 0;
-
-                if (keysPressed.current['z'] || keysPressed.current['arrowup']) dy -= speed;
-                if (keysPressed.current['s'] || keysPressed.current['arrowdown']) dy += speed;
-                if (keysPressed.current['q'] || keysPressed.current['arrowleft']) dx -= speed;
-                if (keysPressed.current['d'] || keysPressed.current['arrowright']) dx += speed;
-
-                if (dx !== 0 || dy !== 0) {
-                    setPositions(prev => {
-                        const newX = Math.max(20, Math.min(window.innerWidth - 60, prev[playerId].x + dx));
-                        const newY = Math.max(20, Math.min(window.innerHeight - 60, prev[playerId].y + dy));
-
-                        return {
-                            ...prev,
-                            [playerId]: { x: newX, y: newY }
-                        };
-                    });
-
-                    if (isWolf) {
-                        checkCollisions();
-                    }
-                }
-            };
-
-            const checkCollisions = () => {
-                if (!wolf || wolf !== playerId) return;
-
-                Object.keys(positions).forEach(pId => {
-                    if (pId !== wolf && !caughtPlayers[pId]) {
-                        const dx = positions[wolf].x - positions[pId].x;
-                        const dy = positions[wolf].y - positions[pId].y;
-                        const distance = Math.sqrt(dx * dx + dy * dy);
-
-                        if (distance < 50) {
-                            setCaughtPlayers(prev => ({ ...prev, [pId]: true }));
-                            endRound(gameTime < 60 ? 10 : 5);
-                        }
-                    }
-                });
-            };
-
-            const usePower = (powerType) => {
-                if (powers[powerType] <= 0 || activePower) return;
-
-                if (powerType === 'pouf') {
-                    setPositions(prev => {
-                        const wolfPos = prev[wolf];
-                        const villagerPos = prev[playerId];
-
-                        return {
-                            ...prev,
-                            [wolf]: { x: villagerPos.x, y: villagerPos.y },
-                            [playerId]: { x: wolfPos.x, y: wolfPos.y }
-                        };
-                    });
-
-                    setPowers(prev => ({ ...prev, pouf: prev.pouf - 1 }));
-                    setUsedPowersCount(prev => prev + 1);
-                } else if (powerType === 'omniscience') {
-                    const villagers = Object.keys(positions).filter(p => p !== wolf && !caughtPlayers[p]);
-                    if (villagers.length === 0) return;
-
-                    let closestVillager = villagers[0];
-                    let minDist = Infinity;
-                    villagers.forEach(vId => {
-                        const dx = positions[vId].x - positions[playerId].x;
-                        const dy = positions[vId].y - positions[playerId].y;
-                        const dist = Math.sqrt(dx * dx + dy * dy);
-                        if (dist < minDist) {
-                            minDist = dist;
-                            closestVillager = vId;
-                        }
-                    });
-
-                    const dx = positions[closestVillager].x - positions[playerId].x;
-                    const dy = positions[closestVillager].y - positions[playerId].y;
-
-                    let arrow = '↑';
-                    if (Math.abs(dx) > Math.abs(dy)) {
-                        arrow = dx > 0 ? '→' : '←';
-                    } else {
-                        arrow = dy > 0 ? '↓' : '↑';
-                    }
-
-                    setDirectionIndicator(arrow);
-                    setTimeout(() => setDirectionIndicator(null), 3000);
-
-                    setActivePower('omniscience');
-                    setPowerTimer(3);
-                    setPowers(prev => ({ ...prev, omniscience: prev.omniscience - 1 }));
-                } else {
-                    setActivePower(powerType);
-                    setPowerTimer(powerType === 'invisibility' ? 7 : 5);
-                    setPowers(prev => ({ ...prev, [powerType]: prev[powerType] - 1 }));
-                    setUsedPowersCount(prev => prev + 1);
-                }
-            };
-
-            const endRound = async (wolfPoints) => {
-                if (roundEnded) return;
-                setRoundEnded(true);
-
-                const updatedPlayers = { ...game.players };
-                
-                updatedPlayers[wolf].score += wolfPoints;
-
-                Object.keys(game.players).forEach(pId => {
-                    if (pId !== wolf && !caughtPlayers[pId]) {
-                        const deduction = wolf === playerId ? 0 : usedPowersCount * 2;
-                        updatedPlayers[pId].score += Math.max(0, 20 - deduction);
-                    }
-                });
-
-                const nextRound = (game.currentRound || 1) + 1;
-                const isGameOver = nextRound > game.rounds;
-
-                try {
-                    await database.ref(`games/${gameId}`).update({
-                        players: updatedPlayers,
-                        currentRound: nextRound,
-                        roundEnd: true,
-                        status: isGameOver ? 'finished' : 'playing'
-                    });
-
-                    if (isGameOver) {
-                        setGameEnded(true);
-                    } else {
-                        setTimeout(() => {
-                            window.location.reload();
-                        }, 5000);
-                    }
-                } catch (error) {
-                    console.error('Erreur fin round:', error);
-                }
-            };
-
-            if (!game || !positions[playerId]) {
-                return (
-                    <div className="menu-container">
-                        <div className="loading-spinner"></div>
-                        <p style={{color: 'white', marginTop: '1rem'}}>Initialisation du jeu...</p>
-                    </div>
-                );
-            }
-
-            const isWolf = wolf === playerId;
-            const playersList = Object.values(game.players);
-
-            return (
-                <div className="game-canvas">
-                    {countdown !== null && (
-                        <div className="countdown-overlay">
-                            <h2 style={{fontSize: '3rem', marginBottom: '2rem'}}>VOUS ÊTES LE LOUP!</h2>
-                            <div className="countdown-number">{countdown === 0 ? 'RUN!' : countdown}</div>
-                        </div>
-                    )}
-
-                    {countdown === null && (
-                        <>
-                            <div className="game-ui">
-                                <div className="timer">
-                                    {Math.floor(Math.max(0, 80 - gameTime) / 60)}:{String(Math.max(0, 80 - gameTime) % 60).padStart(2, '0')}
-                                </div>
-                                <p style={{fontSize: '1.2rem', marginBottom: '0.5rem'}}>
-                                    Vous êtes: {isWolf ? '🐺 LOUP' : '👤 VILLAGEOIS'}
-                                </p>
-                                
-                                {!isWolf && game.atouts && (
-                                    <div className="powers">
-                                        <button
-                                            className="power-btn"
-                                            onClick={() => usePower('invisibility')}
-                                            disabled={powers.invisibility === 0 || activePower}
-                                        >
-                                            👻 Invisibilité ({powers.invisibility})
-                                        </button>
-                                        <button
-                                            className="power-btn"
-                                            onClick={() => usePower('run')}
-                                            disabled={powers.run === 0 || activePower}
-                                        >
-                                            💨 Run! ({powers.run})
-                                        </button>
-                                        <button
-                                            className="power-btn"
-                                            onClick={() => usePower('pouf')}
-                                            disabled={powers.pouf === 0 || activePower}
-                                        >
-                                            ✨ Pouf! ({powers.pouf})
-                                        </button>
-                                    </div>
-                                )}
-
-                                {isWolf && game.atouts && (
-                                    <div className="powers">
-                                        <button
-                                            className="power-btn"
-                                            onClick={() => usePower('omniscience')}
-                                            disabled={powers.omniscience === 0 || activePower}
-                                        >
-                                            🔮 Omniscience ({powers.omniscience})
-                                        </button>
-                                    </div>
-                                )}
-
-                                {activePower && (
-                                    <p style={{marginTop: '0.5rem', color: '#ffd700'}}>
-                                        ⚡ Pouvoir actif: {powerTimer}s
-                                    </p>
-                                )}
-                            </div>
-
-                            <div className="scores">
-                                <h3 style={{marginBottom: '0.8rem', fontSize: '1.1rem'}}>Scores</h3>
-                                {playersList
-                                    .sort((a, b) => b.score - a.score)
-                                    .map(p => (
-                                        <div key={p.id} className="score-item">
-                                            {p.name}: {p.score}pts
-                                        </div>
-                                    ))}
-                                <p style={{marginTop: '0.8rem', fontSize: '0.9rem', borderTop: '1px solid rgba(255,255,255,0.3)', paddingTop: '0.5rem'}}>
-                                    Round {game.currentRound || 1}/{game.rounds}
-                                </p>
-                            </div>
-
-                            {directionIndicator && (
-                                <div className="direction-indicator">
-                                    {directionIndicator}
-                                </div>
-                            )}
-                        </>
-                    )}
-
-                    <div className="lake" style={{
-                        width: '250px',
-                        height: '180px',
-                        left: '25%',
-                        top: '35%'
-                    }}></div>
-
-                    <div className="house" style={{
-                        width: '90px',
-                        height: '70px',
-                        left: '65%',
-                        top: '25%'
-                    }}></div>
-
-                    <div className="tree" style={{ left: '15%', top: '20%' }}></div>
-                    <div className="tree" style={{ left: '80%', top: '60%' }}></div>
-                    <div className="tree" style={{ left: '10%', top: '70%' }}></div>
-                    <div className="tree" style={{ left: '75%', top: '15%' }}></div>
-
-                    {Object.entries(positions).map(([pId, pos]) => (
-                        <div
-                            key={pId}
-                            className={`player ${wolf === pId ? 'wolf' : 'villager'} ${
-                                activePower === 'invisibility' && pId === playerId ? 'invisible' : ''
-                            }`}
-                            style={{
-                                left: `${pos.x}px`,
-                                top: `${pos.y}px`,
-                                display: caughtPlayers[pId] ? 'none' : 'flex'
-                            }}
-                        >
-                            {wolf === pId ? '🐺' : '👤'}
-                            <div className="player-name-tag">
-                                {game.players[pId].name}
-                            </div>
-                        </div>
-                    ))}
-
-                    {(roundEnded || gameEnded) && (
-                        <div className="end-screen">
-                            <h1 className="end-title">
-                                {gameEnded ? '🏆 Partie terminée!' : '✅ Round terminé!'}
-                            </h1>
-                            <div className="final-scores">
-                                <h2 style={{marginBottom: '1.5rem', fontSize: '1.8rem'}}>
-                                    {gameEnded ? 'Classement final' : 'Scores'}
-                                </h2>
-                                {playersList
-                                    .sort((a, b) => b.score - a.score)
-                                    .map((p, i) => (
-                                        <div key={p.id} style={{
-                                            fontSize: '1.3rem', 
-                                            marginBottom: '0.8rem',
-                                            padding: '0.5rem',
-                                            background: i === 0 && gameEnded ? 'rgba(255,215,0,0.2)' : 'transparent',
-                                            borderRadius: '5px'
-                                        }}>
-                                            {i === 0 && gameEnded && '👑 '}
-                                            {i + 1}. {p.name} - {p.score} points
-                                        </div>
-                                    ))}
-                            </div>
-                            {gameEnded ? (
-                                <button className="btn btn-primary" onClick={() => setScreen('menu')}>
-                                    Retour au menu
-                                </button>
-                            ) : (
-                                <p style={{fontSize: '1.2rem', opacity: 0.8}}>
-                                    Prochain round dans 5 secondes...
-                                </p>
-                            )}
-                        </div>
-                    )}
-                </div>
-            );
+          } finally {
+            setTimeout(() => { delete catchingLock[p.uid]; }, 2000);
+          }
         }
+      }
+    }
 
-        ReactDOM.render(<App />, document.getElementById('root'));
-    </script>
+    // -------------------------------------------------------------------------
+    // 11. ÉVÉNEMENTS DES BOUTONS DE NAVIGATION & LOBBY
+    // -------------------------------------------------------------------------
+    function leaveRoomCleanup() {
+      if (roomUnsubscribe) { roomUnsubscribe(); roomUnsubscribe = null; }
+      if (botInterval) { clearInterval(botInterval); botInterval = null; }
+      if (document.pointerLockElement) document.exitPointerLock();
+      document.getElementById('wolf-blind-overlay').classList.add('hidden');
+      document.getElementById('screen-fx').classList.remove('pulse-danger');
+      clearAllRemoteAvatars();
+      currentRoomId = null;
+      roomData = null;
+      switchView('view-menu');
+    }
+
+    async function leaveCurrentRoom() {
+      if (!currentRoomId || !roomData) return leaveRoomCleanup();
+      const rid = currentRoomId;
+      const wasHost = isHost;
+      const uid = currentUser.uid;
+      leaveRoomCleanup();
+
+      try {
+        if (wasHost) {
+          await deleteDoc(getRoomDoc(rid));
+        } else {
+          const snap = await getDoc(getRoomDoc(rid));
+          if (snap.exists()) {
+            const pMap = { ...snap.data().players };
+            delete pMap[uid];
+            await updateDoc(getRoomDoc(rid), { players: pMap });
+          }
+        }
+      } catch (e) {}
+    }
+
+    document.getElementById('btn-goto-create').addEventListener('click', createRoom);
+    document.getElementById('btn-goto-join').addEventListener('click', () => {
+      ensureAudio();
+      switchView('view-join');
+      loadRoomsList();
+    });
+    document.getElementById('btn-refresh-rooms').addEventListener('click', loadRoomsList);
+    document.getElementById('btn-back-from-join').addEventListener('click', () => switchView('view-menu'));
+    document.getElementById('btn-leave-lobby').addEventListener('click', leaveCurrentRoom);
+    document.getElementById('btn-quit-match').addEventListener('click', leaveCurrentRoom);
+    document.getElementById('btn-back-to-menu-final').addEventListener('click', leaveCurrentRoom);
+    document.getElementById('btn-add-bot').addEventListener('click', addBotToLobby);
+    document.getElementById('btn-toggle-scores').addEventListener('click', () => {
+      document.getElementById('scoreboard-overlay').classList.toggle('hidden');
+    });
+
+    // Paramètres Hôte dans le lobby
+    document.getElementById('setting-rounds').addEventListener('input', async (e) => {
+      const val = parseInt(e.target.value, 10);
+      document.getElementById('setting-rounds-val').textContent = val;
+      if (isHost && currentRoomId) {
+        await updateDoc(getRoomDoc(currentRoomId), { 'settings.maxRounds': val });
+      }
+    });
+
+    document.getElementById('btn-powers-yes').addEventListener('click', async () => {
+      if (isHost && currentRoomId) {
+        await updateDoc(getRoomDoc(currentRoomId), { 'settings.powersEnabled': true });
+      }
+    });
+
+    document.getElementById('btn-powers-no').addEventListener('click', async () => {
+      if (isHost && currentRoomId) {
+        await updateDoc(getRoomDoc(currentRoomId), { 'settings.powersEnabled': false });
+      }
+    });
+
+    document.getElementById('btn-start-game').addEventListener('click', () => {
+      if (isHost && roomData && Object.keys(roomData.players).length >= 2) {
+        startNewRound(1);
+      }
+    });
+
+    // -------------------------------------------------------------------------
+    // 12. DÉMARRAGE GLOBAL AU CHARGEMENT DE LA FENÊTRE
+    // -------------------------------------------------------------------------
+    window.onload = async function () {
+      init3D();
+      setupControls();
+      animate();
+      await initFirebase();
+    };
+  </script>
 </body>
 </html>
