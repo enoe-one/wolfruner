@@ -1586,12 +1586,14 @@
     // -----------------------------------------------------------------------
     // 10. SYNCHRONISATION TEMPS RÉEL & LOGIQUE DE CHASSE / BOTS
     // -----------------------------------------------------------------------
+    let lastHostTickAt = 0;
+
     async function syncPlayerStateToRoom(force = false) {
       const room = state.currentRoom;
       if (!room || room.status !== 'playing') return;
 
       const now = Date.now();
-      if (!force && now - state.lastSyncedAt < 85) return;
+      if (!force && now - state.lastSyncedAt < 65) return;
       state.lastSyncedAt = now;
 
       const isInvis = now < state.activeEffects.invisUntil;
@@ -1611,7 +1613,8 @@
           y: Number(camera.position.y.toFixed(2)),
           z: Number(camera.position.z.toFixed(2))
         },
-        rotY: Number(yaw.toFixed(3))
+        rotY: Number(yaw.toFixed(3)),
+        updatedAt: now
       };
 
       // Si le joueur est le Loup pendant la phase de chasse, vérifier les captures
@@ -1625,7 +1628,7 @@
             const dx = (other.pos?.x || 0) - camera.position.x;
             const dz = (other.pos?.z || 0) - camera.position.z;
             const dist = Math.hypot(dx, dz);
-            if (dist < 2.5) {
+            if (dist < 2.65) {
               caughtAny = true;
               players[other.id] = {
                 ...other,
@@ -1648,8 +1651,11 @@
         }
       }
 
-      // L'hôte gère aussi le déplacement des bots et la détection des captures par un bot-loup
-      if (room.hostId === state.playerId && room.roundState?.phase === 'hunting') {
+      // L'hôte met à jour les bots à intervalle régulier (~120ms) pour éviter de saturer Firestore
+      if (room.hostId === state.playerId && room.roundState?.phase === 'hunting' && now - lastHostTickAt >= 120) {
+        const dtHost = Math.min(0.25, (now - lastHostTickAt) / 1000 || 0.12);
+        lastHostTickAt = now;
+
         const elapsedHuntSec = (now - room.roundState.phaseStartAt) / 1000;
         const pointsForWolf = elapsedHuntSec <= NORMAL_HUNT_SECONDS ? 10 : 5;
         const wolfObj = players[room.roundState.wolfId];
@@ -1658,10 +1664,10 @@
           if (!p.isBot || !p.alive) return;
           const curX = p.pos?.x || 0;
           const curZ = p.pos?.z || 0;
-          const botSpeed = p.role === 'wolf' ? (elapsedHuntSec > NORMAL_HUNT_SECONDS ? 11 : 6.2) : 5.4;
+          const botSpeed = p.role === 'wolf' ? (elapsedHuntSec > NORMAL_HUNT_SECONDS ? 10.5 : 5.8) : 5.1;
 
-          let dirX = Math.cos((p.rotY || 0) + Math.sin(now * 0.001 + curX) * 0.4);
-          let dirZ = Math.sin((p.rotY || 0) + Math.sin(now * 0.001 + curX) * 0.4);
+          let dirX = Math.cos((p.rotY || 0) + Math.sin(now * 0.0012 + curX) * 0.5);
+          let dirZ = Math.sin((p.rotY || 0) + Math.sin(now * 0.0012 + curX) * 0.5);
 
           if (p.role === 'villager' && wolfObj?.pos) {
             const awayX = curX - wolfObj.pos.x;
@@ -1672,7 +1678,6 @@
               dirZ = awayZ / distWolf;
             }
           } else if (p.role === 'wolf') {
-            // Cibler le villageois visible le plus proche
             let closest = null;
             let bestDist = Infinity;
             Object.values(players).forEach((v) => {
@@ -1693,8 +1698,8 @@
             }
           }
 
-          let nextX = clampToMap(curX + dirX * botSpeed * 0.09);
-          let nextZ = clampToMap(curZ + dirZ * botSpeed * 0.09);
+          const nextX = clampToMap(curX + dirX * botSpeed * dtHost);
+          const nextZ = clampToMap(curZ + dirZ * botSpeed * dtHost);
           const resolved = resolveWorldCollisions(nextX, nextZ, 0.7);
 
           players[p.id] = {
@@ -1707,7 +1712,7 @@
             Object.values(players).forEach((v) => {
               if (v.role === 'villager' && v.alive && !v.invisible && v.pos) {
                 const distCatch = Math.hypot(v.pos.x - resolved.x, v.pos.z - resolved.z);
-                if (distCatch < 2.3) {
+                if (distCatch < 2.35) {
                   players[v.id] = { ...v, alive: false };
                   players[p.id].score = (players[p.id].score || 0) + pointsForWolf;
                   playSound('catch');
@@ -1730,14 +1735,20 @@
     }
 
     function onRoomSnapshotData(room) {
+      const prevRoom = state.currentRoom;
       state.currentRoom = room;
       if (!room) return;
 
       const me = room.players?.[state.playerId];
       if (me) {
+        // Ne pas écraser un score local plus récent pendant le même round
+        if (room.roundState?.currentRound === state.lastRoundProcessed) {
+          state.score = Math.max(state.score, me.score || 0);
+        } else {
+          state.score = me.score || 0;
+        }
         state.role = me.role || state.role;
         state.alive = me.alive !== false;
-        state.score = me.score || 0;
       }
 
       if (room.status === 'waiting') {
@@ -1750,12 +1761,18 @@
         applyLocalRoundSetup(room);
         updateRemotePlayerMeshes(room.players || {});
         renderRoundSummary(room);
+
+        // Notification si l'hôte a changé ou si une action spéciale s'est produite
+        if (prevRoom && prevRoom.hostId !== room.hostId && room.hostId === state.playerId) {
+          showToast('Tu es maintenant l’hôte de la partie.', 'info');
+        }
       }
     }
 
     // Boucle de contrôle du chronomètre de round (appelée chaque frame)
     let lastCountdownSecond = null;
     let announcedSprint = false;
+    let lastPhaseSyncAt = 0;
 
     function updateRoundTimerAndPhases() {
       const room = state.currentRoom;
@@ -1800,7 +1817,8 @@
         document.getElementById('hud-phase-label').textContent =
           state.role === 'wolf' ? 'Écran noir — Attente du départ' : 'Cache-toi ! Le Loup arrive...';
 
-        if (room.hostId === state.playerId && elapsed >= BLINDFOLD_SECONDS) {
+        if (room.hostId === state.playerId && elapsed >= BLINDFOLD_SECONDS && now - lastPhaseSyncAt > 400) {
+          lastPhaseSyncAt = now;
           announcedSprint = false;
           patchRoom(room.id, {
             roundState: {
@@ -1883,10 +1901,12 @@
         }
 
         // Vérification de fin de round par l'hôte
-        if (room.hostId === state.playerId) {
+        if (room.hostId === state.playerId && now - lastPhaseSyncAt > 400) {
           if (aliveVillagers.length === 0) {
+            lastPhaseSyncAt = now;
             concludeRound(room, 'Le Loup a trouvé tous les villageois !');
           } else if (remainingTotal <= 0) {
+            lastPhaseSyncAt = now;
             concludeRound(room, 'Le temps est écoulé ! Les villageois survivants remportent des points.');
           }
         }
@@ -1900,7 +1920,7 @@
     }
 
     // -----------------------------------------------------------------------
-    // 11. SCÈNE 3D THREE.JS (GRANDE CARTE, LAC, PONT, MAISON, FORÊT)
+    // 11. SCÈNE 3D THREE.JS (TEXTURES PROCÉDURALES, DÉCORS & PERSONNAGES)
     // -----------------------------------------------------------------------
     const canvas = document.getElementById('game-canvas');
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -1908,35 +1928,184 @@
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x7dd3fc);
-    scene.fog = new THREE.FogExp2(0x93c5fd, 0.0085);
+    scene.background = new THREE.Color(0x60a5fa);
+    scene.fog = new THREE.FogExp2(0x93c5fd, 0.0075);
 
-    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 220);
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 240);
     camera.position.set(0, 1.7, 20);
 
-    // Lumières
-    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x3f6212, 0.95);
+    // Générateur de textures procédurales légères (herbe, bois, pierre)
+    function createNoiseTexture(baseHex, accentHex, repeatX = 1, repeatY = 1) {
+      const texCanvas = document.createElement('canvas');
+      texCanvas.width = 128;
+      texCanvas.height = 128;
+      const ctx = texCanvas.getContext('2d');
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, 128, 128);
+
+      for (let i = 0; i < 420; i++) {
+        const x = (i * 37) % 128;
+        const y = (i * 73) % 128;
+        ctx.fillStyle = i % 3 === 0 ? accentHex : 'rgba(255,255,255,0.05)';
+        ctx.fillRect(x, y, 3, 3);
+      }
+
+      const texture = new THREE.CanvasTexture(texCanvas);
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
+      texture.repeat.set(repeatX, repeatY);
+      return texture;
+    }
+
+    const grassTex = createNoiseTexture('#4d7c0f', '#3f6212', 26, 26);
+    const woodTex = createNoiseTexture('#78350f', '#451a03', 2, 2);
+    const stoneTex = createNoiseTexture('#64748b', '#475569', 2, 2);
+
+    // Lumières enrichies (hémisphérique + soleil avec ombres + lueur chaude près de la maison)
+    const hemiLight = new THREE.HemisphereLight(0xbae6fd, 0x365314, 1.05);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.25);
-    dirLight.position.set(35, 55, 25);
+    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+    dirLight.position.set(36, 58, 28);
     dirLight.castShadow = true;
     dirLight.shadow.mapSize.width = 1024;
     dirLight.shadow.mapSize.height = 1024;
     dirLight.shadow.camera.near = 5;
-    dirLight.shadow.camera.far = 160;
-    const d = 65;
+    dirLight.shadow.camera.far = 170;
+    const d = 68;
     dirLight.shadow.camera.left = -d;
     dirLight.shadow.camera.right = d;
     dirLight.shadow.camera.top = d;
     dirLight.shadow.camera.bottom = -d;
     scene.add(dirLight);
 
-    // Colliders circulaires / rectangulaires pour une navigation fluide et fiable
-    const solidCircles = []; // { x, z, r }
-    const solidBoxes = [];   // { minX, maxX, minZ, maxZ }
+    // Colliders circulaires / rectangulaires
+    const solidCircles = [];
+    const solidBoxes = [];
+
+    function addSolidCircle(x, z, r) {
+      solidCircles.push({ x, z, r });
+    }
+
+    function addSolidBox(minX, maxX, minZ, maxZ) {
+      solidBoxes.push({ minX, maxX, minZ, maxZ });
+    }
+
+    let waterMeshRef = null;
+    let skyDomeRef = null;
+    let ambientParticlesRef = null;
+    const animatedProps = [];
+
+    // Générateur de textures détaillées (colombages, tuiles, eau, écorce, herbe)
+    function createRichTexture(drawFn, repeatX = 1, repeatY = 1) {
+      const texCanvas = document.createElement('canvas');
+      texCanvas.width = 256;
+      texCanvas.height = 256;
+      const ctx = texCanvas.getContext('2d');
+      drawFn(ctx, 256, 256);
+
+      const texture = new THREE.CanvasTexture(texCanvas);
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
+      texture.repeat.set(repeatX, repeatY);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      return texture;
+    }
+
+    const grassTex = createRichTexture((ctx, w, h) => {
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, '#4d7c0f');
+      grad.addColorStop(0.5, '#3f6212');
+      grad.addColorStop(1, '#365314');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      for (let i = 0; i < 1400; i++) {
+        const x = (i * 53) % w;
+        const y = (i * 97) % h;
+        const shade = i % 4 === 0 ? 'rgba(163, 230, 53, 0.16)' : i % 2 === 0 ? 'rgba(20, 83, 45, 0.22)' : 'rgba(255,255,255,0.05)';
+        ctx.fillStyle = shade;
+        ctx.fillRect(x, y, 2, 6);
+      }
+    }, 32, 32);
+
+    const woodTex = createRichTexture((ctx, w, h) => {
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 16) {
+        ctx.fillStyle = y % 32 === 0 ? 'rgba(28, 10, 0, 0.35)' : 'rgba(180, 83, 9, 0.14)';
+        ctx.fillRect(0, y, w, 2);
+      }
+      for (let i = 0; i < 650; i++) {
+        const x = (i * 41) % w;
+        const y = (i * 67) % h;
+        ctx.fillStyle = 'rgba(254, 243, 199, 0.05)';
+        ctx.fillRect(x, y, 14, 1);
+      }
+    }, 2, 2);
+
+    const stoneTex = createRichTexture((ctx, w, h) => {
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(0, 0, w, h);
+      const rows = 8;
+      const cols = 4;
+      const bw = w / cols;
+      const bh = h / rows;
+      for (let r = 0; r < rows; r++) {
+        const offset = (r % 2) * (bw * 0.5);
+        for (let c = -1; c <= cols; c++) {
+          const x = c * bw + offset;
+          const y = r * bh;
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#78716c' : '#57534e';
+          ctx.fillRect(x + 2, y + 2, bw - 4, bh - 4);
+          ctx.strokeStyle = 'rgba(30, 41, 59, 0.55)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x + 1, y + 1, bw - 2, bh - 2);
+        }
+      }
+    }, 3, 2);
+
+    const plasterTex = createRichTexture((ctx, w, h) => {
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 900; i++) {
+        const x = (i * 71) % w;
+        const y = (i * 43) % h;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(217, 119, 6, 0.08)' : 'rgba(255, 255, 255, 0.25)';
+        ctx.fillRect(x, y, 3, 3);
+      }
+    }, 2, 2);
+
+    // Lumières enrichies (hémisphérique + soleil avec ombres douces + point lumineux à la lanterne de la maison)
+    const hemiLight = new THREE.HemisphereLight(0x7dd3fc, 0x365314, 1.15);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.55);
+    dirLight.position.set(38, 62, 30);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    dirLight.shadow.camera.near = 5;
+    dirLight.shadow.camera.far = 180;
+    dirLight.shadow.bias = -0.0005;
+    const d = 72;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    scene.add(dirLight);
+
+    const porchLight = new THREE.PointLight(0xffb703, 2.6, 18, 1.6);
+    porchLight.position.set(22, 3.3, -7.8);
+    scene.add(porchLight);
+
+    // Colliders circulaires / rectangulaires
+    const solidCircles = [];
+    const solidBoxes = [];
 
     function addSolidCircle(x, z, r) {
       solidCircles.push({ x, z, r });
@@ -1947,211 +2116,554 @@
     }
 
     function buildWorld() {
-      // Sol principal (grande prairie)
-      const groundGeo = new THREE.PlaneGeometry(MAP_HALF_SIZE * 2.4, MAP_HALF_SIZE * 2.4);
-      const groundMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.9 });
+      // Dôme céleste dégradé + nuages volumétriques légers
+      const skyGeo = new THREE.SphereGeometry(175, 32, 24);
+      const skyCanvas = document.createElement('canvas');
+      skyCanvas.width = 32;
+      skyCanvas.height = 256;
+      const sctx = skyCanvas.getContext('2d');
+      const skyGrad = sctx.createLinearGradient(0, 0, 0, 256);
+      skyGrad.addColorStop(0.0, '#0284c7');
+      skyGrad.addColorStop(0.45, '#38bdf8');
+      skyGrad.addColorStop(0.75, '#bae6fd');
+      skyGrad.addColorStop(1.0, '#fef9c3');
+      sctx.fillStyle = skyGrad;
+      sctx.fillRect(0, 0, 32, 256);
+      const skyTex = new THREE.CanvasTexture(skyCanvas);
+      skyTex.colorSpace = THREE.SRGBColorSpace;
+
+      skyDomeRef = new THREE.Mesh(
+        skyGeo,
+        new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
+      );
+      scene.add(skyDomeRef);
+
+      const cloudMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.95,
+        metalness: 0.0,
+        transparent: true,
+        opacity: 0.86
+      });
+      const cloudClusters = [
+        [-35, 34, -42], [18, 38, -55], [48, 32, -18], [-50, 36, 22], [12, 40, 46]
+      ];
+      cloudClusters.forEach(([cx, cy, cz], idx) => {
+        const cloud = new THREE.Group();
+        cloud.position.set(cx, cy, cz);
+        for (let p = 0; p < 4; p++) {
+          const puff = new THREE.Mesh(new THREE.SphereGeometry(3.4 - p * 0.45, 12, 10), cloudMat);
+          puff.position.set((p - 1.5) * 2.6, (p % 2) * 0.7, (p % 3 - 1) * 1.4);
+          puff.scale.set(1.3, 0.72, 1.0);
+          cloud.add(puff);
+        }
+        scene.add(cloud);
+        animatedProps.push({ obj: cloud, phase: idx * 1.3, amp: 0.004, kind: 'cloud' });
+      });
+
+      // Sol principal texturé + bordures de collines décoratives autour de la carte
+      const groundGeo = new THREE.PlaneGeometry(MAP_HALF_SIZE * 3.2, MAP_HALF_SIZE * 3.2);
+      const groundMat = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.92 });
       const ground = new THREE.Mesh(groundGeo, groundMat);
       ground.rotation.x = -Math.PI / 2;
       ground.receiveShadow = true;
       scene.add(ground);
 
-      // Murets / clôtures périphériques de la grande carte
-      const wallMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.85 });
-      const borderNorth = new THREE.Mesh(new THREE.BoxGeometry(MAP_HALF_SIZE * 2 + 2, 4, 2), wallMat);
-      borderNorth.position.set(0, 2, -MAP_HALF_SIZE - 1);
+      const hillMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.95 });
+      for (let i = 0; i < 24; i++) {
+        const angle = (i / 24) * Math.PI * 2;
+        const dist = MAP_HALF_SIZE + 14 + (i % 3) * 4;
+        const hill = new THREE.Mesh(new THREE.ConeGeometry(16 + (i % 4) * 3, 10 + (i % 3) * 3, 10), hillMat);
+        hill.position.set(Math.cos(angle) * dist, 3.5, Math.sin(angle) * dist);
+        scene.add(hill);
+      }
+
+      // Chemins de terre avec bordures de galets
+      const pathMat = new THREE.MeshStandardMaterial({ color: 0xc2a378, roughness: 0.95 });
+      const pebbleMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.9 });
+
+      const pathMain = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.06, 38), pathMat);
+      pathMain.position.set(6, 0.03, 4);
+      pathMain.receiveShadow = true;
+      scene.add(pathMain);
+
+      const pathToLake = new THREE.Mesh(new THREE.BoxGeometry(24, 0.06, 3.2), pathMat);
+      pathToLake.position.set(-7, 0.03, -12);
+      pathToLake.rotation.y = -0.18;
+      pathToLake.receiveShadow = true;
+      scene.add(pathToLake);
+
+      for (let k = -16; k <= 18; k += 4.2) {
+        const pebbleL = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), pebbleMat);
+        pebbleL.position.set(4.0, 0.12, k);
+        pebbleL.scale.set(1.2, 0.55, 1.0);
+        scene.add(pebbleL);
+
+        const pebbleR = pebbleL.clone();
+        pebbleR.position.set(8.0, 0.12, k + 1.5);
+        scene.add(pebbleR);
+      }
+
+      // Murets de pierre périphériques avec piliers et chaperons
+      const wallMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.85 });
+      const pillarMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.8 });
+
+      const borderNorth = new THREE.Mesh(new THREE.BoxGeometry(MAP_HALF_SIZE * 2 + 2, 4.2, 2), wallMat);
+      borderNorth.position.set(0, 2.1, -MAP_HALF_SIZE - 1);
+      borderNorth.castShadow = true;
+      borderNorth.receiveShadow = true;
       scene.add(borderNorth);
 
       const borderSouth = borderNorth.clone();
-      borderSouth.position.set(0, 2, MAP_HALF_SIZE + 1);
+      borderSouth.position.set(0, 2.1, MAP_HALF_SIZE + 1);
       scene.add(borderSouth);
 
-      const borderWest = new THREE.Mesh(new THREE.BoxGeometry(2, 4, MAP_HALF_SIZE * 2 + 2), wallMat);
-      borderWest.position.set(-MAP_HALF_SIZE - 1, 2, 0);
+      const borderWest = new THREE.Mesh(new THREE.BoxGeometry(2, 4.2, MAP_HALF_SIZE * 2 + 2), wallMat);
+      borderWest.position.set(-MAP_HALF_SIZE - 1, 2.1, 0);
+      borderWest.castShadow = true;
+      borderWest.receiveShadow = true;
       scene.add(borderWest);
 
       const borderEast = borderWest.clone();
-      borderEast.position.set(MAP_HALF_SIZE + 1, 2, 0);
+      borderEast.position.set(MAP_HALF_SIZE + 1, 2.1, 0);
       scene.add(borderEast);
 
+      for (let pos = -MAP_HALF_SIZE; pos <= MAP_HALF_SIZE; pos += 14) {
+        const pN = new THREE.Mesh(new THREE.BoxGeometry(2.7, 5.1, 2.7), pillarMat);
+        pN.position.set(pos, 2.55, -MAP_HALF_SIZE - 1);
+        pN.castShadow = true;
+        scene.add(pN);
+
+        const capN = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.35, 3.0), wallMat);
+        capN.position.set(pos, 5.25, -MAP_HALF_SIZE - 1);
+        scene.add(capN);
+
+        const pS = pN.clone();
+        pS.position.set(pos, 2.55, MAP_HALF_SIZE + 1);
+        scene.add(pS);
+      }
+
       // ---------------------------------------------------------------------
-      // 1) PETIT LAC & PONT EN BOIS (Nord-Ouest de la carte)
+      // 1) PETIT LAC, BERGES, ROSEAUX, NÉNUPHARS & PONT EN BOIS DÉTAILLÉ
       // ---------------------------------------------------------------------
       const lakeX = -22;
       const lakeZ = -18;
-      const lakeRadius = 12.5;
+      const lakeRadius = 12.8;
 
-      // Berge sablonneuse
+      const lakeBed = new THREE.Mesh(
+        new THREE.CylinderGeometry(lakeRadius + 0.6, lakeRadius + 0.8, 0.22, 48),
+        new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.9 })
+      );
+      lakeBed.position.set(lakeX, 0.03, lakeZ);
+      scene.add(lakeBed);
+
       const shoreMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(lakeRadius + 1.6, lakeRadius + 2.0, 0.14, 36),
+        new THREE.CylinderGeometry(lakeRadius + 2.1, lakeRadius + 2.7, 0.16, 48),
         new THREE.MeshStandardMaterial({ color: 0xd6b88c, roughness: 0.95 })
       );
-      shoreMesh.position.set(lakeX, 0.05, lakeZ);
+      shoreMesh.position.set(lakeX, 0.06, lakeZ);
       shoreMesh.receiveShadow = true;
       scene.add(shoreMesh);
 
-      // Eau du petit lac
-      const waterMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(lakeRadius, lakeRadius, 0.22, 36),
+      waterMeshRef = new THREE.Mesh(
+        new THREE.CylinderGeometry(lakeRadius, lakeRadius, 0.24, 48),
         new THREE.MeshStandardMaterial({
           color: 0x0284c7,
-          roughness: 0.18,
-          metalness: 0.25,
+          emissive: 0x0369a1,
+          emissiveIntensity: 0.14,
+          roughness: 0.12,
+          metalness: 0.45,
           transparent: true,
-          opacity: 0.88
+          opacity: 0.86
         })
       );
-      waterMesh.position.set(lakeX, 0.12, lakeZ);
-      scene.add(waterMesh);
+      waterMeshRef.position.set(lakeX, 0.16, lakeZ);
+      waterMeshRef.receiveShadow = true;
+      scene.add(waterMeshRef);
       addSolidCircle(lakeX, lakeZ, lakeRadius - 0.6);
 
-      // Ponton / passerelle en bois au-dessus du bord du lac
-      const dockMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.8 });
-      const dockMesh = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.25, 9), dockMat);
-      dockMesh.position.set(lakeX + lakeRadius - 2.5, 0.35, lakeZ + 4);
-      dockMesh.rotation.y = -0.35;
-      dockMesh.castShadow = true;
-      dockMesh.receiveShadow = true;
-      scene.add(dockMesh);
+      // Roseaux et nénuphars autour du lac
+      const reedMat = new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.8 });
+      const lilyMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.6 });
+      const lotusMat = new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.4 });
+
+      for (let r = 0; r < 22; r++) {
+        const ang = (r / 22) * Math.PI * 2;
+        const rad = lakeRadius + 0.4 + (r % 3) * 0.55;
+        const rx = lakeX + Math.cos(ang) * rad;
+        const rz = lakeZ + Math.sin(ang) * rad;
+        const reed = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.55, 5), reedMat);
+        reed.position.set(rx, 0.8, rz);
+        reed.rotation.z = Math.sin(r) * 0.12;
+        reed.castShadow = true;
+        scene.add(reed);
+        animatedProps.push({ obj: reed, phase: r * 0.5, amp: 0.04, kind: 'reed' });
+      }
+
+      const lilySpots = [[-4.5, -3.5], [-6.2, 2.4], [2.2, -5.8], [-2.0, 5.2]];
+      lilySpots.forEach(([lx, lz], idx) => {
+        const lily = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.05, 16), lilyMat);
+        lily.position.set(lakeX + lx, 0.29, lakeZ + lz);
+        scene.add(lily);
+        if (idx % 2 === 0) {
+          const flower = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), lotusMat);
+          flower.position.set(lakeX + lx, 0.42, lakeZ + lz);
+          scene.add(flower);
+        }
+      });
+
+      // Ponton en bois avec planches individuelles, poteaux et rambardes
+      const dockMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.78 });
+      const dockGroup = new THREE.Group();
+      dockGroup.position.set(lakeX + lakeRadius - 2.0, 0.36, lakeZ + 4.2);
+      dockGroup.rotation.y = -0.35;
+
+      for (let p = -4.2; p <= 4.2; p += 0.95) {
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.18, 0.76), dockMat);
+        plank.position.set(0, 0.04, p);
+        plank.castShadow = true;
+        plank.receiveShadow = true;
+        dockGroup.add(plank);
+      }
+
+      [-1.58, 1.58].forEach((rx) => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 9.2), dockMat);
+        rail.position.set(rx, 0.98, 0);
+        rail.castShadow = true;
+        dockGroup.add(rail);
+
+        [-4.2, -1.4, 1.4, 4.2].forEach((rz) => {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.12, 0.2), dockMat);
+          post.position.set(rx, 0.56, rz);
+          post.castShadow = true;
+          dockGroup.add(post);
+
+          const knob = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), dockMat);
+          knob.position.set(rx, 1.16, rz);
+          dockGroup.add(knob);
+        });
+      });
+      scene.add(dockGroup);
 
       // ---------------------------------------------------------------------
-      // 2) PETITE MAISON VISITABLE (Nord-Est de la carte)
+      // 2) MAISON DE VILLAGE À COLOMBAGES (PORCHE, MARCHES, VOLETS, LANTERNE)
       // ---------------------------------------------------------------------
       const houseX = 22;
       const houseZ = -14;
-      const houseW = 11;
-      const houseD = 10;
-      const wallH = 4.2;
+      const houseW = 12.2;
+      const houseD = 11.2;
+      const wallH = 4.4;
 
-      const houseWallMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.8 });
-      const timberMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
-      const roofMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.75 });
+      const houseWallMat = new THREE.MeshStandardMaterial({ map: plasterTex, roughness: 0.78 });
+      const timberMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.82 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.68, metalness: 0.08 });
+      const shutterMat = new THREE.MeshStandardMaterial({ color: 0x1e40af, roughness: 0.72 });
+      const windowMat = new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.55,
+        roughness: 0.2
+      });
 
-      // Plancher intérieur en bois
-      const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(houseW, 0.2, houseD), timberMat);
-      floorMesh.position.set(houseX, 0.1, houseZ);
+      // Socle en pierre + parquet intérieur
+      const plinthMesh = new THREE.Mesh(new THREE.BoxGeometry(houseW + 0.6, 0.35, houseD + 0.6), wallMat);
+      plinthMesh.position.set(houseX, 0.17, houseZ);
+      plinthMesh.receiveShadow = true;
+      plinthMesh.castShadow = true;
+      scene.add(plinthMesh);
+
+      const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(houseW, 0.14, houseD), timberMat);
+      floorMesh.position.set(houseX, 0.36, houseZ);
       floorMesh.receiveShadow = true;
       scene.add(floorMesh);
 
-      // Mur arrière (Nord)
-      const backWall = new THREE.Mesh(new THREE.BoxGeometry(houseW, wallH, 0.4), houseWallMat);
-      backWall.position.set(houseX, wallH / 2, houseZ - houseD / 2);
+      // Marches d'entrée devant la porte
+      const step1 = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.22, 1.1), wallMat);
+      step1.position.set(houseX, 0.11, houseZ + houseD / 2 + 0.85);
+      step1.receiveShadow = true;
+      scene.add(step1);
+
+      // Mur arrière
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(houseW, wallH, 0.45), houseWallMat);
+      backWall.position.set(houseX, wallH / 2 + 0.2, houseZ - houseD / 2);
       backWall.castShadow = true;
+      backWall.receiveShadow = true;
       scene.add(backWall);
-      addSolidBox(houseX - houseW / 2, houseX + houseW / 2, houseZ - houseD / 2 - 0.3, houseZ - houseD / 2 + 0.3);
+      addSolidBox(houseX - houseW / 2, houseX + houseW / 2, houseZ - houseD / 2 - 0.35, houseZ - houseD / 2 + 0.35);
 
-      // Mur gauche (Ouest)
-      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, wallH, houseD), houseWallMat);
-      leftWall.position.set(houseX - houseW / 2, wallH / 2, houseZ);
+      // Murs latéraux + poutres verticales de colombage
+      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.45, wallH, houseD), houseWallMat);
+      leftWall.position.set(houseX - houseW / 2, wallH / 2 + 0.2, houseZ);
       leftWall.castShadow = true;
+      leftWall.receiveShadow = true;
       scene.add(leftWall);
-      addSolidBox(houseX - houseW / 2 - 0.3, houseX - houseW / 2 + 0.3, houseZ - houseD / 2, houseZ + houseD / 2);
+      addSolidBox(houseX - houseW / 2 - 0.35, houseX - houseW / 2 + 0.35, houseZ - houseD / 2, houseZ + houseD / 2);
 
-      // Mur droit (Est)
       const rightWall = leftWall.clone();
-      rightWall.position.set(houseX + houseW / 2, wallH / 2, houseZ);
+      rightWall.position.set(houseX + houseW / 2, wallH / 2 + 0.2, houseZ);
       scene.add(rightWall);
-      addSolidBox(houseX + houseW / 2 - 0.3, houseX + houseW / 2 + 0.3, houseZ - houseD / 2, houseZ + houseD / 2);
+      addSolidBox(houseX + houseW / 2 - 0.35, houseX + houseW / 2 + 0.35, houseZ - houseD / 2, houseZ + houseD / 2);
 
-      // Mur avant (Sud) avec large ouverture de porte au centre
-      const frontHalfW = (houseW - 2.6) / 2;
-      const frontLeft = new THREE.Mesh(new THREE.BoxGeometry(frontHalfW, wallH, 0.4), houseWallMat);
-      frontLeft.position.set(houseX - houseW / 2 + frontHalfW / 2, wallH / 2, houseZ + houseD / 2);
+      // Poutres de colombage sur les côtés
+      [-4.2, 0, 4.2].forEach((bz) => {
+        const beamL = new THREE.Mesh(new THREE.BoxGeometry(0.54, wallH, 0.28), timberMat);
+        beamL.position.set(houseX - houseW / 2, wallH / 2 + 0.2, houseZ + bz);
+        beamL.castShadow = true;
+        scene.add(beamL);
+
+        const beamR = beamL.clone();
+        beamR.position.set(houseX + houseW / 2, wallH / 2 + 0.2, houseZ + bz);
+        scene.add(beamR);
+      });
+
+      // Mur avant avec ouverture de porte
+      const frontHalfW = (houseW - 3.0) / 2;
+      const frontLeft = new THREE.Mesh(new THREE.BoxGeometry(frontHalfW, wallH, 0.45), houseWallMat);
+      frontLeft.position.set(houseX - houseW / 2 + frontHalfW / 2, wallH / 2 + 0.2, houseZ + houseD / 2);
       frontLeft.castShadow = true;
+      frontLeft.receiveShadow = true;
       scene.add(frontLeft);
-      addSolidBox(houseX - houseW / 2, houseX - houseW / 2 + frontHalfW, houseZ + houseD / 2 - 0.3, houseZ + houseD / 2 + 0.3);
+      addSolidBox(houseX - houseW / 2, houseX - houseW / 2 + frontHalfW, houseZ + houseD / 2 - 0.35, houseZ + houseD / 2 + 0.35);
 
-      const frontRight = new THREE.Mesh(new THREE.BoxGeometry(frontHalfW, wallH, 0.4), houseWallMat);
-      frontRight.position.set(houseX + houseW / 2 - frontHalfW / 2, wallH / 2, houseZ + houseD / 2);
+      const frontRight = new THREE.Mesh(new THREE.BoxGeometry(frontHalfW, wallH, 0.45), houseWallMat);
+      frontRight.position.set(houseX + houseW / 2 - frontHalfW / 2, wallH / 2 + 0.2, houseZ + houseD / 2);
       frontRight.castShadow = true;
+      frontRight.receiveShadow = true;
       scene.add(frontRight);
-      addSolidBox(houseX + houseW / 2 - frontHalfW, houseX + houseW / 2, houseZ + houseD / 2 - 0.3, houseZ + houseD / 2 + 0.3);
+      addSolidBox(houseX + houseW / 2 - frontHalfW, houseX + houseW / 2, houseZ + houseD / 2 - 0.35, houseZ + houseD / 2 + 0.35);
 
-      // Linteau au-dessus de la porte
-      const doorHeader = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.3, 0.4), houseWallMat);
-      doorHeader.position.set(houseX, wallH - 0.65, houseZ + houseD / 2);
+      const doorHeader = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.35, 0.45), houseWallMat);
+      doorHeader.position.set(houseX, wallH - 0.47, houseZ + houseD / 2);
       scene.add(doorHeader);
 
-      // Toit pyramidal / en pente
-      const roofMesh = new THREE.Mesh(new THREE.ConeGeometry(8.8, 3.6, 4), roofMat);
-      roofMesh.position.set(houseX, wallH + 1.8, houseZ);
+      const doorArch = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.26, 0.56), timberMat);
+      doorArch.position.set(houseX, wallH - 1.15, houseZ + houseD / 2);
+      scene.add(doorArch);
+
+      // Fenêtres vitrées + volets bleus
+      [-4.1, 4.1].forEach((wx) => {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(1.36, 1.26, 0.14), windowMat);
+        win.position.set(houseX + wx, 2.35, houseZ + houseD / 2 + 0.23);
+        scene.add(win);
+
+        const shutterL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.32, 0.12), shutterMat);
+        shutterL.position.set(houseX + wx - 0.92, 2.35, houseZ + houseD / 2 + 0.24);
+        shutterL.castShadow = true;
+        scene.add(shutterL);
+
+        const shutterR = shutterL.clone();
+        shutterR.position.set(houseX + wx + 0.92, 2.35, houseZ + houseD / 2 + 0.24);
+        scene.add(shutterR);
+      });
+
+      // Lanterne suspendue au-dessus de l'entrée
+      const lanternBracket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.85), timberMat);
+      lanternBracket.position.set(houseX + 1.85, 3.45, houseZ + houseD / 2 + 0.6);
+      scene.add(lanternBracket);
+
+      const lanternBulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 10, 10),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      );
+      lanternBulb.position.set(houseX + 1.85, 3.18, houseZ + houseD / 2 + 0.92);
+      scene.add(lanternBulb);
+
+      // Toit à 4 pans avec rebord en bois + cheminée en brique
+      const roofMesh = new THREE.Mesh(new THREE.ConeGeometry(9.8, 4.1, 4), roofMat);
+      roofMesh.position.set(houseX, wallH + 2.2, houseZ);
       roofMesh.rotation.y = Math.PI / 4;
       roofMesh.castShadow = true;
       scene.add(roofMesh);
 
-      // Meubles à l'intérieur de la maison (table + caisses pour se cacher)
-      const tableMesh = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.0, 1.4), timberMat);
-      tableMesh.position.set(houseX - 2.4, 0.5, houseZ - 1.8);
+      const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.4, 1.5), wallMat);
+      chimney.position.set(houseX + 3.2, wallH + 2.8, houseZ - 1.6);
+      chimney.castShadow = true;
+      scene.add(chimney);
+
+      const chimneyRim = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.28, 1.8), pillarMat);
+      chimneyRim.position.set(houseX + 3.2, wallH + 4.55, houseZ - 1.6);
+      scene.add(chimneyRim);
+
+      // Mobilier intérieur (table avec chaises, bibliothèque/armoire, caisses)
+      const tableMesh = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.05, 1.6), timberMat);
+      tableMesh.position.set(houseX - 2.6, 0.9, houseZ - 2.0);
       tableMesh.castShadow = true;
+      tableMesh.receiveShadow = true;
       scene.add(tableMesh);
-      addSolidBox(houseX - 3.7, houseX - 1.1, houseZ - 2.5, houseZ - 1.1);
+      addSolidBox(houseX - 4.1, houseX - 1.1, houseZ - 2.8, houseZ - 1.2);
 
-      const crateMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, 1.6), roofMat);
-      crateMesh.position.set(houseX + 2.6, 0.8, houseZ - 2.2);
+      const crateMesh = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.8, 1.9), roofMat);
+      crateMesh.position.set(houseX + 2.8, 1.25, houseZ - 2.3);
       crateMesh.castShadow = true;
+      crateMesh.receiveShadow = true;
       scene.add(crateMesh);
-      addSolidBox(houseX + 1.8, houseX + 3.4, houseZ - 3.0, houseZ - 1.4);
+      addSolidBox(houseX + 1.85, houseX + 3.75, houseZ - 3.25, houseZ - 1.35);
 
       // ---------------------------------------------------------------------
-      // 3) ARBRES, ROCHERS ET BUISSONS SUR LA GRANDE CARTE
+      // 3) FORÊT VARIÉE, ROCHERS, BUISSONS, FLEURS & PARTICULES DE POLLEN
       // ---------------------------------------------------------------------
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
-      const foliageMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85 });
-      const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 });
-      const bushMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.85 });
+      const trunkMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.9 });
+      const foliageMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 });
+      const foliageDarkMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.84 });
+      const foliageLimeMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.75 });
+      const rockMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.92 });
+      const bushMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.78 });
+      const bushDarkMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.82 });
 
       const treeSpots = [
         [-40, -35], [-10, -42], [12, -38], [42, -32],
         [-42, 8], [-16, 28], [18, 26], [38, 12],
-        [-32, 42], [0, 44], [30, 40], [45, -2]
+        [-32, 42], [0, 44], [30, 40], [45, -2],
+        [-46, -15], [46, 28], [-22, 38], [14, 14]
       ];
 
-      treeSpots.forEach(([tx, tz]) => {
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.65, 3.2, 8), trunkMat);
-        trunk.position.set(tx, 1.6, tz);
+      treeSpots.forEach(([tx, tz], idx) => {
+        const treeGroup = new THREE.Group();
+        treeGroup.position.set(tx, 0, tz);
+        const scaleVar = 0.88 + (idx % 4) * 0.12;
+        treeGroup.scale.setScalar(scaleVar);
+
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.72, 3.4, 10), trunkMat);
+        trunk.position.y = 1.7;
         trunk.castShadow = true;
-        scene.add(trunk);
+        trunk.receiveShadow = true;
+        treeGroup.add(trunk);
 
-        const crown1 = new THREE.Mesh(new THREE.ConeGeometry(2.8, 4.5, 8), foliageMat);
-        crown1.position.set(tx, 4.8, tz);
-        crown1.castShadow = true;
-        scene.add(crown1);
+        if (idx % 3 === 0) {
+          // Arbre feuillu arrondi à plusieurs houppiers
+          const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.7, 1), foliageMat);
+          c1.position.set(0, 4.6, 0);
+          c1.castShadow = true;
+          treeGroup.add(c1);
 
-        const crown2 = new THREE.Mesh(new THREE.ConeGeometry(2.1, 3.6, 8), foliageMat);
-        crown2.position.set(tx, 6.8, tz);
-        crown2.castShadow = true;
-        scene.add(crown2);
+          const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.0, 1), foliageLimeMat);
+          c2.position.set(1.2, 5.3, 0.8);
+          c2.castShadow = true;
+          treeGroup.add(c2);
 
-        addSolidCircle(tx, tz, 0.8);
+          const c3 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.85, 1), foliageDarkMat);
+          c3.position.set(-1.1, 5.1, -0.7);
+          c3.castShadow = true;
+          treeGroup.add(c3);
+        } else {
+          // Sapin à 3 étages de cônes
+          const crown1 = new THREE.Mesh(new THREE.ConeGeometry(3.0, 4.2, 10), foliageDarkMat);
+          crown1.position.y = 4.5;
+          crown1.castShadow = true;
+          treeGroup.add(crown1);
+
+          const crown2 = new THREE.Mesh(new THREE.ConeGeometry(2.35, 3.5, 10), foliageMat);
+          crown2.position.y = 6.5;
+          crown2.castShadow = true;
+          treeGroup.add(crown2);
+
+          const crown3 = new THREE.Mesh(new THREE.ConeGeometry(1.65, 2.7, 10), foliageLimeMat);
+          crown3.position.y = 8.2;
+          crown3.castShadow = true;
+          treeGroup.add(crown3);
+        }
+
+        scene.add(treeGroup);
+        animatedProps.push({ obj: treeGroup, phase: idx * 0.7, amp: 0.015, kind: 'tree' });
+        addSolidCircle(tx, tz, 0.9 * scaleVar);
       });
 
       const rockSpots = [
-        [-6, -6], [8, 6], [-28, 16], [28, 20], [-8, 16], [14, -26]
+        [-6, -6], [8, 6], [-28, 16], [28, 20], [-8, 16], [14, -26], [-36, -4], [34, -26]
       ];
 
-      rockSpots.forEach(([rx, rz]) => {
-        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.6, 0), rockMat);
-        rock.position.set(rx, 1.0, rz);
-        rock.castShadow = true;
-        rock.receiveShadow = true;
-        scene.add(rock);
-        addSolidCircle(rx, rz, 1.5);
+      rockSpots.forEach(([rx, rz], idx) => {
+        const rockGroup = new THREE.Group();
+        rockGroup.position.set(rx, 0, rz);
+        rockGroup.rotation.y = idx * 0.9;
+
+        const mainRock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.65, 1), rockMat);
+        mainRock.position.y = 1.0;
+        mainRock.scale.set(1.25, 0.85, 1.05);
+        mainRock.castShadow = true;
+        mainRock.receiveShadow = true;
+        rockGroup.add(mainRock);
+
+        const subRock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85, 1), rockMat);
+        subRock.position.set(1.25, 0.52, 0.65);
+        subRock.castShadow = true;
+        rockGroup.add(subRock);
+
+        scene.add(rockGroup);
+        addSolidCircle(rx, rz, 1.6);
       });
 
-      // Buissons décoratifs traversables pour camoufler les villageois
       const bushSpots = [
-        [-12, -8], [10, -4], [-4, 10], [6, 18], [-22, 4], [12, 8]
+        [-12, -8], [10, -4], [-4, 10], [6, 18], [-22, 4], [12, 8], [-15, -24], [24, 6]
       ];
-      bushSpots.forEach(([bx, bz]) => {
-        const bush = new THREE.Mesh(new THREE.SphereGeometry(1.45, 10, 8), bushMat);
-        bush.position.set(bx, 0.9, bz);
-        bush.scale.set(1.2, 0.75, 1.2);
-        scene.add(bush);
+      bushSpots.forEach(([bx, bz], idx) => {
+        const bushGroup = new THREE.Group();
+        bushGroup.position.set(bx, 0, bz);
+
+        const b1 = new THREE.Mesh(new THREE.SphereGeometry(1.45, 12, 10), idx % 2 === 0 ? bushMat : bushDarkMat);
+        b1.position.y = 0.85;
+        b1.scale.set(1.25, 0.78, 1.25);
+        b1.castShadow = true;
+        bushGroup.add(b1);
+
+        const b2 = new THREE.Mesh(new THREE.SphereGeometry(1.0, 10, 8), bushMat);
+        b2.position.set(0.95, 0.68, 0.55);
+        b2.castShadow = true;
+        bushGroup.add(b2);
+
+        scene.add(bushGroup);
+        animatedProps.push({ obj: bushGroup, phase: idx * 1.1, amp: 0.02, kind: 'bush' });
       });
+
+      // Fleurs avec tiges et corolles dans la prairie
+      const flowerColors = [0xfacc15, 0xf43f5e, 0xe879f9, 0xffffff];
+      const stemMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 });
+      for (let i = 0; i < 64; i++) {
+        const fx = ((i * 29) % 92) - 46;
+        const fz = ((i * 53) % 92) - 46;
+        if (Math.hypot(fx - lakeX, fz - lakeZ) < lakeRadius + 2.6) continue;
+        if (Math.abs(fx - houseX) < 8.5 && Math.abs(fz - houseZ) < 7.5) continue;
+
+        const fGroup = new THREE.Group();
+        fGroup.position.set(fx, 0, fz);
+
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.42, 5), stemMat);
+        stem.position.y = 0.21;
+        fGroup.add(stem);
+
+        const petal = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.18, 0),
+          new THREE.MeshStandardMaterial({ color: flowerColors[i % flowerColors.length], roughness: 0.5 })
+        );
+        petal.position.y = 0.44;
+        fGroup.add(petal);
+
+        scene.add(fGroup);
+      }
+
+      // Particules flottantes légères (lucioles / pollen) pour l'ambiance 3D
+      const particleCount = 160;
+      const pPositions = new Float32Array(particleCount * 3);
+      for (let i = 0; i < particleCount; i++) {
+        pPositions[i * 3] = (Math.random() - 0.5) * MAP_HALF_SIZE * 1.8;
+        pPositions[i * 3 + 1] = 0.8 + Math.random() * 7.5;
+        pPositions[i * 3 + 2] = (Math.random() - 0.5) * MAP_HALF_SIZE * 1.8;
+      }
+      const pGeo = new THREE.BufferGeometry();
+      pGeo.setAttribute('position', new THREE.BufferAttribute(pPositions, 3));
+      const pMat = new THREE.PointsMaterial({
+        color: 0xfef08a,
+        size: 0.26,
+        transparent: true,
+        opacity: 0.72
+      });
+      ambientParticlesRef = new THREE.Points(pGeo, pMat);
+      scene.add(ambientParticlesRef);
     }
 
     buildWorld();
 
-    // Avatars 3D des autres joueurs
+    // Avatars 3D articulés des autres joueurs (bras, jambes, tête, oreilles/queue du Loup, chapeau Villageois)
     const remoteMeshes = new Map();
 
     function createPlayerAvatar(playerData) {
@@ -2159,27 +2671,116 @@
       const isWolf = playerData.role === 'wolf';
 
       const bodyMat = new THREE.MeshStandardMaterial({
-        color: isWolf ? 0xdc2626 : 0x2563eb,
+        color: isWolf ? 0x334155 : 0x2563eb,
         roughness: 0.5,
+        metalness: 0.08,
+        transparent: true,
+        opacity: 1
+      });
+      const accentMat = new THREE.MeshStandardMaterial({
+        color: isWolf ? 0xef4444 : 0x10b981,
+        roughness: 0.45,
         transparent: true,
         opacity: 1
       });
       const headMat = new THREE.MeshStandardMaterial({
-        color: isWolf ? 0x991b1b : 0xfbbf24,
-        roughness: 0.5,
+        color: isWolf ? 0x1e293b : 0xfcd34d,
+        roughness: 0.48,
+        transparent: true,
+        opacity: 1
+      });
+      const limbMat = new THREE.MeshStandardMaterial({
+        color: isWolf ? 0x0f172a : 0x1d4ed8,
+        roughness: 0.6,
         transparent: true,
         opacity: 1
       });
 
-      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.95, 6, 10), bodyMat);
-      body.position.y = 1.05;
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 0.85, 8, 12), bodyMat);
+      body.position.y = 1.15;
       body.castShadow = true;
       group.add(body);
 
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), headMat);
-      head.position.y = 1.95;
+      const headGroup = new THREE.Group();
+      headGroup.position.y = 1.98;
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 14), headMat);
       head.castShadow = true;
-      group.add(head);
+      headGroup.add(head);
+
+      // Yeux expressifs
+      const eyeMat = new THREE.MeshBasicMaterial({ color: isWolf ? 0xfacc15 : 0x0f172a });
+      const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), eyeMat);
+      eyeL.position.set(-0.13, 0.05, 0.32);
+      headGroup.add(eyeL);
+
+      const eyeR = eyeL.clone();
+      eyeR.position.set(0.13, 0.05, 0.32);
+      headGroup.add(eyeR);
+
+      if (isWolf) {
+        const earL = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.38, 8), accentMat);
+        earL.position.set(-0.21, 0.4, 0);
+        earL.rotation.z = 0.22;
+        earL.castShadow = true;
+        headGroup.add(earL);
+
+        const earR = earL.clone();
+        earR.position.set(0.21, 0.4, 0);
+        earR.rotation.z = -0.22;
+        headGroup.add(earR);
+
+        const snout = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.18, 0.36), accentMat);
+        snout.position.set(0, -0.05, 0.34);
+        snout.castShadow = true;
+        headGroup.add(snout);
+
+        const tail = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.72, 10), bodyMat);
+        tail.position.set(0, 0.92, -0.58);
+        tail.rotation.x = -0.75;
+        tail.castShadow = true;
+        group.add(tail);
+        group.userData.tail = tail;
+      } else {
+        const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.06, 16), accentMat);
+        hatBrim.position.y = 0.28;
+        hatBrim.castShadow = true;
+        headGroup.add(hatBrim);
+
+        const hatTop = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.33, 0.25, 16), accentMat);
+        hatTop.position.y = 0.42;
+        hatTop.castShadow = true;
+        headGroup.add(hatTop);
+      }
+
+      group.add(headGroup);
+
+      // Bras et jambes articulés pour la marche
+      const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.48, 4, 8), limbMat);
+      armL.position.set(-0.54, 1.15, 0);
+      armL.castShadow = true;
+      group.add(armL);
+
+      const armR = armL.clone();
+      armR.position.set(0.54, 1.15, 0);
+      group.add(armR);
+
+      const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.52, 4, 8), limbMat);
+      legL.position.set(-0.2, 0.38, 0);
+      legL.castShadow = true;
+      group.add(legL);
+
+      const legR = legL.clone();
+      legR.position.set(0.2, 0.38, 0);
+      group.add(legR);
+
+      group.userData.armL = armL;
+      group.userData.armR = armR;
+      group.userData.legL = legL;
+      group.userData.legR = legR;
+      group.userData.lastX = playerData.pos?.x || 0;
+      group.userData.lastZ = playerData.pos?.z || 0;
+      group.userData.walkPhase = 0;
 
       return group;
     }
@@ -2198,7 +2799,32 @@
           remoteMeshes.set(p.id, mesh);
         }
 
-        mesh.position.set(p.pos.x, (p.pos.y || 1.7) - 1.7, p.pos.z);
+        const prevX = mesh.userData.lastX ?? p.pos.x;
+        const prevZ = mesh.userData.lastZ ?? p.pos.z;
+        const movedDist = Math.hypot(p.pos.x - prevX, p.pos.z - prevZ);
+        mesh.userData.lastX = p.pos.x;
+        mesh.userData.lastZ = p.pos.z;
+
+        if (movedDist > 0.015) {
+          mesh.userData.walkPhase += Math.min(0.45, movedDist * 1.6);
+        } else {
+          mesh.userData.walkPhase *= 0.85;
+        }
+
+        const swing = Math.sin(mesh.userData.walkPhase) * 0.55;
+        if (mesh.userData.armL && mesh.userData.armR) {
+          mesh.userData.armL.rotation.x = swing;
+          mesh.userData.armR.rotation.x = -swing;
+        }
+        if (mesh.userData.legL && mesh.userData.legR) {
+          mesh.userData.legL.rotation.x = -swing * 0.85;
+          mesh.userData.legR.rotation.x = swing * 0.85;
+        }
+        if (mesh.userData.tail) {
+          mesh.userData.tail.rotation.z = Math.sin(performance.now() * 0.008) * 0.25;
+        }
+
+        mesh.position.set(p.pos.x, (p.pos.y || 1.7) - 1.7 + Math.abs(swing) * 0.06, p.pos.z);
         mesh.rotation.y = p.rotY || 0;
 
         // Masquer les villageois invisibles pour le Loup
@@ -2430,13 +3056,22 @@
 
     // -----------------------------------------------------------------------
     // 13. BOUCLE D'ANIMATION PRINCIPALE & ÉVÉNEMENTS UI
-    // -----------------------------------------------------------------------
-    let prevTime = performance.now();
-
-    function animateLoop(now) {
-      requestAnimationFrame(animateLoop);
-      const dt = Math.min(0.05, (now - prevTime) / 1000);
-      prevTime = now;
+      // Légère animation vivante des arbres, nuages, roseaux, particules et de l'eau
+      if (waterMeshRef) {
+        waterMeshRef.position.y = 0.16 + Math.sin(now * 0.0022) * 0.025;
+      }
+      if (ambientParticlesRef) {
+        ambientParticlesRef.rotation.y = now * 0.00004;
+        ambientParticlesRef.position.y = Math.sin(now * 0.001) * 0.25;
+      }
+      for (let i = 0; i < animatedProps.length; i++) {
+        const prop = animatedProps[i];
+        if (prop.kind === 'cloud') {
+          prop.obj.position.x += Math.cos(now * 0.0002 + prop.phase) * 0.004;
+        } else {
+          prop.obj.rotation.z = Math.sin(now * 0.0012 + prop.phase) * prop.amp;
+        }
+      }
 
       updatePlayerMovement(dt);
       updateRoundTimerAndPhases();
