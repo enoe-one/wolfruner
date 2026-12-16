@@ -464,6 +464,1063 @@
   <!-- LOGIQUE PRINCIPALE : THREE.JS 3D + WEB AUDIO + FIREBASE FIRESTORE      -->
   <!-- ===================================================================== -->
   <script type="module">
+    import * as THREE from 'https://esm.sh/three@0.160.0';
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+    import { getAuth, signInAnonymously, signInWithCustomToken } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
+    import {
+      getFirestore,
+      doc,
+      setDoc,
+      getDoc,
+      updateDoc,
+      deleteDoc,
+      onSnapshot,
+      collection
+    } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+
+    // -----------------------------------------------------------------------
+    // 1. CONSTANTES DE JEU & ÉTAT GLOBAL
+    // -----------------------------------------------------------------------
+    const MAP_HALF_SIZE = 54;
+    const BLINDFOLD_SECONDS = 10;
+    const NORMAL_HUNT_SECONDS = 60;
+    const SPRINT_HUNT_SECONDS = 20;
+    const TOTAL_HUNT_SECONDS = NORMAL_HUNT_SECONDS + SPRINT_HUNT_SECONDS;
+
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'cache-cache-3d-loup-v15';
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let localModeOnly = false;
+    let unsubRoomsList = null;
+    let unsubCurrentRoom = null;
+
+    // Canal inter-onglets instantané pour tester en local même sans config Firebase externe
+    const localSyncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(`rooms_${appId}`) : null;
+
+    const state = {
+      playerId: 'p_' + Math.random().toString(36).slice(2, 10),
+      pseudo: 'Joueur_' + Math.floor(100 + Math.random() * 900),
+      currentRoom: null,
+      localRooms: new Map(),
+      role: 'villager',
+      alive: true,
+      score: 0,
+      lastRoundProcessed: 0,
+      lastSyncedAt: 0,
+      powersUsedThisRound: 0,
+      powerCharges: {
+        invis: 1,
+        run: 2,
+        pouf: 2,
+        omniscience: 2
+      },
+      activeEffects: {
+        invisUntil: 0,
+        speedBoostUntil: 0,
+        speedMultiplier: 1,
+        omniscienceUntil: 0
+      }
+    };
+
+    document.getElementById('input-pseudo').value = state.pseudo;
+
+    // -----------------------------------------------------------------------
+    // 2. AUDIO NATIF (WEB AUDIO API) & NOTIFICATIONS UI
+    // -----------------------------------------------------------------------
+    let audioCtx = null;
+    function playSound(type) {
+      try {
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) audioCtx = new Ctx();
+        }
+        if (!audioCtx) return;
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === 'click') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(520, now);
+          osc.frequency.exponentialRampToValueAtTime(760, now + 0.07);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+          osc.start(now);
+          osc.stop(now + 0.08);
+        } else if (type === 'tick') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(440, now);
+          gain.gain.setValueAtTime(0.09, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+          osc.start(now);
+          osc.stop(now + 0.12);
+        } else if (type === 'run') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(320, now);
+          osc.frequency.exponentialRampToValueAtTime(880, now + 0.35);
+          gain.gain.setValueAtTime(0.14, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+          osc.start(now);
+          osc.stop(now + 0.38);
+        } else if (type === 'catch') {
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(620, now);
+          osc.frequency.exponentialRampToValueAtTime(190, now + 0.3);
+          gain.gain.setValueAtTime(0.14, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+          osc.start(now);
+          osc.stop(now + 0.32);
+        } else if (type === 'power') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(380, now);
+          osc.frequency.exponentialRampToValueAtTime(980, now + 0.24);
+          gain.gain.setValueAtTime(0.12, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+          osc.start(now);
+          osc.stop(now + 0.26);
+        }
+      } catch (e) {}
+    }
+
+    function showToast(msg, kind = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      const el = document.createElement('div');
+      const colors =
+        kind === 'error'
+          ? 'bg-rose-950/90 border-rose-500/50 text-rose-100'
+          : kind === 'success'
+          ? 'bg-emerald-950/90 border-emerald-500/50 text-emerald-100'
+          : 'bg-slate-900/90 border-slate-600/50 text-slate-100';
+      el.className = `px-4 py-3 rounded-2xl border text-xs sm:text-sm font-semibold shadow-xl backdrop-blur-md transition-opacity duration-300 ${colors}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 320);
+      }, 3200);
+    }
+
+    let bannerTimeout = null;
+    function showBanner(title, sub, durationMs = 2400) {
+      const banner = document.getElementById('hud-banner');
+      document.getElementById('hud-banner-title').textContent = title;
+      document.getElementById('hud-banner-sub').textContent = sub || '';
+      banner.classList.remove('hidden');
+      if (bannerTimeout) clearTimeout(bannerTimeout);
+      bannerTimeout = setTimeout(() => {
+        banner.classList.add('hidden');
+      }, durationMs);
+    }
+
+    // -----------------------------------------------------------------------
+    // 3. INITIALISATION FIREBASE AUTH & FIRESTORE
+    // -----------------------------------------------------------------------
+    function getRoomsCollectionRef() {
+      return collection(db, 'artifacts', appId, 'public', 'data', 'rooms');
+    }
+
+    function getRoomDocRef(roomId) {
+      return doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
+    }
+
+    async function initFirebase() {
+      const badge = document.getElementById('conn-badge');
+      try {
+        if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+          throw new Error('Config Firebase absente');
+        }
+        const firebaseConfig =
+          typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
+
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+        currentUser = auth.currentUser;
+        if (currentUser?.uid) {
+          state.playerId = currentUser.uid;
+        }
+        localModeOnly = false;
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span> Multijoueur en ligne actif`;
+      } catch (err) {
+        localModeOnly = true;
+        badge.className =
+          'inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-400/30';
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span> Mode local multi-onglets prêt`;
+      }
+
+      if (localSyncChannel) {
+        localSyncChannel.onmessage = (ev) => {
+          const { type, room } = ev.data || {};
+          if (type === 'room_update' && room) {
+            state.localRooms.set(room.id, room);
+            if (!document.getElementById('screen-browse').classList.contains('hidden')) {
+              renderRoomsList();
+            }
+            if (state.currentRoom && state.currentRoom.id === room.id) {
+              onRoomSnapshotData(room);
+            }
+          } else if (type === 'room_delete' && ev.data.roomId) {
+            state.localRooms.delete(ev.data.roomId);
+            if (!document.getElementById('screen-browse').classList.contains('hidden')) {
+              renderRoomsList();
+            }
+          }
+        };
+      }
+    }
+
+    function broadcastLocalRoom(room) {
+      if (!room) return;
+      state.localRooms.set(room.id, room);
+      if (localSyncChannel) {
+        try {
+          localSyncChannel.postMessage({ type: 'room_update', room });
+        } catch (e) {}
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. NAVIGATION ENTRE LES ÉCRANS
+    // -----------------------------------------------------------------------
+    function setScreen(screenName) {
+      const screens = ['screen-menu', 'screen-browse', 'screen-lobby', 'hud-game'];
+      screens.forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const target =
+          (screenName === 'menu' && id === 'screen-menu') ||
+          (screenName === 'browse' && id === 'screen-browse') ||
+          (screenName === 'lobby' && id === 'screen-lobby') ||
+          (screenName === 'game' && id === 'hud-game');
+        if (target) {
+          el.classList.remove('hidden');
+          if (id !== 'hud-game') el.classList.add('flex');
+        } else {
+          el.classList.add('hidden');
+          el.classList.remove('flex');
+        }
+      });
+
+      const crosshair = document.getElementById('crosshair');
+      if (screenName === 'game') {
+        crosshair.classList.remove('hidden');
+      } else {
+        crosshair.classList.add('hidden');
+        document.getElementById('wolf-blindfold').classList.add('hidden');
+        document.getElementById('round-summary-modal').classList.add('hidden');
+        if (document.pointerLockElement) {
+          try {
+            document.exitPointerLock();
+          } catch (e) {}
+        }
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. CRÉATION, RECHERCHE & REJOINDRE UNE PARTIE
+    // -----------------------------------------------------------------------
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+      return code;
+    }
+
+    async function patchRoom(roomId, partialFields) {
+      const existing = state.localRooms.get(roomId) || state.currentRoom;
+      if (existing) {
+        const merged = { ...existing };
+        Object.entries(partialFields).forEach(([k, v]) => {
+          if (k.startsWith('players.')) {
+            const parts = k.split('.');
+            merged.players = { ...(merged.players || {}) };
+            if (parts.length === 2) {
+              merged.players[parts[1]] = v;
+            } else if (parts.length === 3 && merged.players[parts[1]]) {
+              merged.players[parts[1]] = { ...merged.players[parts[1]], [parts[2]]: v };
+            }
+          } else {
+            merged[k] = v;
+          }
+        });
+        broadcastLocalRoom(merged);
+        if (state.currentRoom?.id === roomId) {
+          state.currentRoom = merged;
+        }
+      }
+
+      if (!localModeOnly && db && currentUser) {
+        try {
+          await updateDoc(getRoomDocRef(roomId), partialFields);
+        } catch (err) {
+          console.warn('Firestore updateDoc fallback:', err);
+        }
+      }
+    }
+
+    async function createRoom() {
+      playSound('click');
+      const pseudoInput = document.getElementById('input-pseudo').value.trim();
+      if (pseudoInput) state.pseudo = pseudoInput;
+
+      const roomId = generateRoomCode();
+      const newRoom = {
+        id: roomId,
+        name: `Partie de ${state.pseudo}`,
+        hostId: state.playerId,
+        status: 'waiting',
+        createdAt: Date.now(),
+        settings: {
+          maxRounds: 3,
+          perksEnabled: true
+        },
+        roundState: null,
+        players: {
+          [state.playerId]: {
+            id: state.playerId,
+            pseudo: state.pseudo,
+            isBot: false,
+            role: 'villager',
+            alive: true,
+            invisible: false,
+            score: 0,
+            powersUsedThisRound: 0,
+            pos: { x: 0, y: 1.7, z: 18 },
+            rotY: 0
+          }
+        }
+      };
+
+      state.currentRoom = newRoom;
+      state.lastRoundProcessed = 0;
+      broadcastLocalRoom(newRoom);
+
+      if (!localModeOnly && db && currentUser) {
+        try {
+          await setDoc(getRoomDocRef(roomId), newRoom);
+        } catch (err) {
+          showToast('Erreur réseau Firestore, passage en mode local.', 'error');
+        }
+      }
+
+      subscribeToRoom(roomId);
+      setScreen('lobby');
+      renderLobbyUI(newRoom);
+      showToast(`Salle ${roomId} créée ! Partage ce code ou attends un joueur.`, 'success');
+    }
+
+    function subscribeToAllRooms() {
+      if (unsubRoomsList) {
+        unsubRoomsList();
+        unsubRoomsList = null;
+      }
+
+      renderRoomsList();
+
+      if (!localModeOnly && db && currentUser) {
+        unsubRoomsList = onSnapshot(
+          getRoomsCollectionRef(),
+          (snapshot) => {
+            snapshot.forEach((docSnap) => {
+              const data = docSnap.data();
+              if (data && data.id) {
+                state.localRooms.set(data.id, data);
+              }
+            });
+            const existingIds = new Set(snapshot.docs.map((d) => d.id));
+            for (const key of state.localRooms.keys()) {
+              if (!existingIds.has(key)) state.localRooms.delete(key);
+            }
+            renderRoomsList();
+          },
+          (err) => {
+            console.warn('Erreur lecture liste des salles:', err);
+          }
+        );
+      }
+    }
+
+    function renderRoomsList() {
+      const container = document.getElementById('rooms-list');
+      if (!container) return;
+
+      const rooms = Array.from(state.localRooms.values())
+        .filter((r) => r && r.status === 'waiting' && Object.keys(r.players || {}).length > 0)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+      if (rooms.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-10 px-4 rounded-2xl bg-slate-900/60 border border-slate-800">
+            <div class="text-3xl mb-2">🌲</div>
+            <div class="font-bold text-slate-200">Aucune partie ouverte pour le moment</div>
+            <p class="text-xs text-slate-400 mt-1">Crée une partie depuis le menu principal ou demande à un ami de lancer sa salle !</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = rooms
+        .map((r) => {
+          const count = Object.keys(r.players || {}).length;
+          const rounds = r.settings?.maxRounds || 3;
+          const perks = r.settings?.perksEnabled !== false ? 'Atouts : Oui' : 'Atouts : Non';
+          return `
+            <div class="flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-slate-900/80 border border-slate-700/70 hover:border-amber-400/50 transition">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="px-2.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-xs font-extrabold">${escapeHtml(r.id)}</span>
+                  <h3 class="font-bold text-white text-base">${escapeHtml(r.name)}</h3>
+                </div>
+                <div class="text-xs text-slate-400 mt-1 flex flex-wrap gap-3">
+                  <span>👥 ${count}/8 joueurs</span>
+                  <span>🔄 ${rounds} round${rounds > 1 ? 's' : ''}</span>
+                  <span>✨ ${perks}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-join-room="${escapeHtml(r.id)}"
+                class="btn-game px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm cursor-pointer"
+              >
+                Rejoindre →
+              </button>
+            </div>
+          `;
+        })
+        .join('');
+
+      container.querySelectorAll('[data-join-room]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          joinRoom(btn.getAttribute('data-join-room'));
+        });
+      });
+    }
+
+    async function joinRoom(roomId) {
+      playSound('click');
+      const pseudoInput = document.getElementById('input-pseudo').value.trim();
+      if (pseudoInput) state.pseudo = pseudoInput;
+
+      let room = state.localRooms.get(roomId);
+      if (!localModeOnly && db && currentUser) {
+        try {
+          const snap = await getDoc(getRoomDocRef(roomId));
+          if (snap.exists()) room = snap.data();
+        } catch (err) {}
+      }
+
+      if (!room) {
+        showToast('Cette partie n’existe plus.', 'error');
+        return;
+      }
+
+      const playerObj = {
+        id: state.playerId,
+        pseudo: state.pseudo,
+        isBot: false,
+        role: 'villager',
+        alive: true,
+        invisible: false,
+        score: 0,
+        powersUsedThisRound: 0,
+        pos: { x: 2, y: 1.7, z: 18 },
+        rotY: 0
+      };
+
+      room.players = { ...(room.players || {}), [state.playerId]: playerObj };
+      state.currentRoom = room;
+      state.lastRoundProcessed = 0;
+      broadcastLocalRoom(room);
+
+      if (!localModeOnly && db && currentUser) {
+        try {
+          await updateDoc(getRoomDocRef(roomId), {
+            [`players.${state.playerId}`]: playerObj
+          });
+        } catch (err) {
+          showToast('Impossible de rejoindre la salle en ligne.', 'error');
+        }
+      }
+
+      if (unsubRoomsList) {
+        unsubRoomsList();
+        unsubRoomsList = null;
+      }
+
+      subscribeToRoom(roomId);
+      setScreen('lobby');
+      renderLobbyUI(room);
+    }
+
+    function subscribeToRoom(roomId) {
+      if (unsubCurrentRoom) {
+        unsubCurrentRoom();
+        unsubCurrentRoom = null;
+      }
+
+      if (!localModeOnly && db && currentUser) {
+        unsubCurrentRoom = onSnapshot(
+          getRoomDocRef(roomId),
+          (docSnap) => {
+            if (!docSnap.exists()) {
+              showToast('Le salon a été fermé.', 'info');
+              state.currentRoom = null;
+              setScreen('menu');
+              return;
+            }
+            const roomData = docSnap.data();
+            state.localRooms.set(roomId, roomData);
+            onRoomSnapshotData(roomData);
+          },
+          (err) => {
+            console.warn('Erreur snapshot salon:', err);
+          }
+        );
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. SALON D'ATTENTE (PARAMÈTRES, BOTS & DÉMARRAGE)
+    // -----------------------------------------------------------------------
+    function renderLobbyUI(room) {
+      if (!room) return;
+      const isHost = room.hostId === state.playerId;
+      document.getElementById('lobby-room-code').textContent = room.id;
+      document.getElementById('lobby-room-name').textContent = room.name || 'Salon de jeu';
+
+      const playersArr = Object.values(room.players || {});
+      document.getElementById('lobby-player-count').textContent = String(playersArr.length);
+
+      const listEl = document.getElementById('lobby-players-list');
+      listEl.innerHTML = playersArr
+        .map((p) => {
+          const isMe = p.id === state.playerId;
+          const isRoomHost = p.id === room.hostId;
+          return `
+            <div class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-slate-800">
+              <div class="flex items-center gap-2.5">
+                <span class="text-base">${p.isBot ? '🤖' : '🧑'}</span>
+                <span class="font-bold text-sm text-white">${escapeHtml(p.pseudo)}</span>
+                ${isMe ? '<span class="text-[10px] px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-bold">TOI</span>' : ''}
+                ${isRoomHost ? '<span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">HÔTE</span>' : ''}
+              </div>
+              <span class="text-xs text-slate-400 font-semibold">${p.score || 0} pts</span>
+            </div>
+          `;
+        })
+        .join('');
+
+      const roundsSelect = document.getElementById('setting-rounds');
+      roundsSelect.value = String(room.settings?.maxRounds || 3);
+      roundsSelect.disabled = !isHost;
+
+      const perksOn = room.settings?.perksEnabled !== false;
+      const btnYes = document.getElementById('setting-perks-yes');
+      const btnNo = document.getElementById('setting-perks-no');
+      btnYes.disabled = !isHost;
+      btnNo.disabled = !isHost;
+
+      btnYes.className = `py-2.5 px-3 rounded-xl font-bold text-sm border transition cursor-pointer ${
+        perksOn
+          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400'
+          : 'bg-slate-950 text-slate-400 border-slate-700'
+      }`;
+      btnNo.className = `py-2.5 px-3 rounded-xl font-bold text-sm border transition cursor-pointer ${
+        !perksOn
+          ? 'bg-rose-500/20 text-rose-300 border-rose-400'
+          : 'bg-slate-950 text-slate-400 border-slate-700'
+      }`;
+
+      const btnBot = document.getElementById('btn-add-bot');
+      btnBot.classList.toggle('hidden', !isHost || playersArr.length >= 8);
+
+      const startBtn = document.getElementById('btn-start-match');
+      const minHint = document.getElementById('lobby-min-hint');
+      if (!isHost) {
+        startBtn.disabled = true;
+        startBtn.textContent = 'En attente de l’hôte...';
+        minHint.textContent = '⏳ Seul le créateur du salon peut lancer la partie.';
+      } else if (playersArr.length < 2) {
+        startBtn.disabled = true;
+        startBtn.textContent = 'Minimum 2 joueurs requis';
+        minHint.textContent = '⚠️ Minimum 2 joueurs requis pour lancer la partie (ajoute un Bot ou attends un ami).';
+      } else {
+        startBtn.disabled = false;
+        startBtn.textContent = '🚀 Lancer la partie';
+        minHint.textContent = '✅ Prêt ! Un joueur sera choisi aléatoirement comme Loup.';
+      }
+    }
+
+    async function updateLobbySettings(partialSettings) {
+      const room = state.currentRoom;
+      if (!room || room.hostId !== state.playerId) return;
+      const nextSettings = { ...(room.settings || {}), ...partialSettings };
+      await patchRoom(room.id, { settings: nextSettings });
+      renderLobbyUI(state.currentRoom);
+    }
+
+    async function addBotToLobby() {
+      const room = state.currentRoom;
+      if (!room || room.hostId !== state.playerId) return;
+      const count = Object.keys(room.players || {}).length;
+      if (count >= 8) return;
+
+      playSound('click');
+      const botId = 'bot_' + Math.random().toString(36).slice(2, 7);
+      const botNames = ['Barnabé', 'Clémentine', 'Gaspard', 'Hortense', 'Léonard', 'Rosalie', 'Théophile'];
+      const botPseudo = 'Bot ' + botNames[count % botNames.length];
+
+      const botPlayer = {
+        id: botId,
+        pseudo: botPseudo,
+        isBot: true,
+        role: 'villager',
+        alive: true,
+        invisible: false,
+        score: 0,
+        powersUsedThisRound: 0,
+        pos: { x: -4 + count * 2, y: 1.7, z: 16 },
+        rotY: 0
+      };
+
+      await patchRoom(room.id, { [`players.${botId}`]: botPlayer });
+      renderLobbyUI(state.currentRoom);
+    }
+
+    async function leaveCurrentRoom() {
+      playSound('click');
+      const room = state.currentRoom;
+      if (unsubCurrentRoom) {
+        unsubCurrentRoom();
+        unsubCurrentRoom = null;
+      }
+
+      if (room) {
+        const players = { ...(room.players || {}) };
+        delete players[state.playerId];
+        const remainingHumans = Object.values(players).filter((p) => !p.isBot);
+
+        if (remainingHumans.length === 0) {
+          state.localRooms.delete(room.id);
+          if (localSyncChannel) {
+            try {
+              localSyncChannel.postMessage({ type: 'room_delete', roomId: room.id });
+            } catch (e) {}
+          }
+          if (!localModeOnly && db && currentUser) {
+            try {
+              await deleteDoc(getRoomDocRef(room.id));
+            } catch (e) {}
+          }
+        } else {
+          const nextHostId = room.hostId === state.playerId ? remainingHumans[0].id : room.hostId;
+          const updatedRoom = { ...room, hostId: nextHostId, players };
+          broadcastLocalRoom(updatedRoom);
+          if (!localModeOnly && db && currentUser) {
+            try {
+              await updateDoc(getRoomDocRef(room.id), {
+                hostId: nextHostId,
+                players
+              });
+            } catch (e) {}
+          }
+        }
+      }
+
+      state.currentRoom = null;
+      state.lastRoundProcessed = 0;
+      setScreen('menu');
+    }
+
+    // -----------------------------------------------------------------------
+    // 7. DÉMARRAGE DES ROUNDS & ATTRIBUTION ALÉATOIRE DU LOUP
+    // -----------------------------------------------------------------------
+    const SPAWN_POINTS = [
+      { x: 0, z: 22 },
+      { x: -12, z: 18 },
+      { x: 14, z: 18 },
+      { x: -24, z: 10 },
+      { x: 22, z: -6 },
+      { x: -8, z: -28 },
+      { x: 16, z: -28 },
+      { x: 0, z: 4 }
+    ];
+
+    async function startMatch() {
+      const room = state.currentRoom;
+      if (!room || room.hostId !== state.playerId) return;
+      const ids = Object.keys(room.players || {});
+      if (ids.length < 2) return;
+
+      playSound('run');
+      await startRoundNumber(room, 1, true);
+    }
+
+    async function startRoundNumber(room, roundNum, resetScores = false) {
+      const playerIds = Object.keys(room.players || {});
+      const wolfId = playerIds[Math.floor(Math.random() * playerIds.length)];
+
+      const updatedPlayers = {};
+      playerIds.forEach((pid, idx) => {
+        const old = room.players[pid];
+        const isWolf = pid === wolfId;
+        const spawn = isWolf ? { x: 0, z: 0 } : SPAWN_POINTS[idx % SPAWN_POINTS.length];
+        updatedPlayers[pid] = {
+          ...old,
+          role: isWolf ? 'wolf' : 'villager',
+          alive: true,
+          invisible: false,
+          score: resetScores ? 0 : old.score || 0,
+          powersUsedThisRound: 0,
+          pos: { x: spawn.x, y: 1.7, z: spawn.z },
+          rotY: 0
+        };
+      });
+
+      const roundState = {
+        currentRound: roundNum,
+        wolfId,
+        phase: 'wolf_blind',
+        phaseStartAt: Date.now(),
+        summaryText: ''
+      };
+
+      const nextRoom = {
+        ...room,
+        status: 'playing',
+        players: updatedPlayers,
+        roundState
+      };
+
+      state.currentRoom = nextRoom;
+      broadcastLocalRoom(nextRoom);
+
+      if (!localModeOnly && db && currentUser) {
+        try {
+          await updateDoc(getRoomDocRef(room.id), {
+            status: 'playing',
+            players: updatedPlayers,
+            roundState
+          });
+        } catch (e) {}
+      }
+
+      applyLocalRoundSetup(nextRoom);
+    }
+
+    function applyLocalRoundSetup(room) {
+      if (!room || !room.roundState) return;
+      setScreen('game');
+
+      const rNum = room.roundState.currentRound;
+      if (state.lastRoundProcessed === rNum && room.roundState.phase !== 'round_end') {
+        renderPowerButtons(room);
+        return;
+      }
+
+      if (room.roundState.phase === 'wolf_blind' || (room.roundState.phase === 'hunting' && state.lastRoundProcessed !== rNum)) {
+        state.lastRoundProcessed = rNum;
+        lastCountdownSecond = null;
+        announcedSprint = false;
+
+        const me = room.players?.[state.playerId];
+        state.role = me?.role || 'villager';
+        state.alive = me?.alive !== false;
+        state.score = me?.score || 0;
+        state.powersUsedThisRound = 0;
+
+        state.powerCharges = {
+          invis: 1,
+          run: 2,
+          pouf: 2,
+          omniscience: 2
+        };
+        state.activeEffects = {
+          invisUntil: 0,
+          speedBoostUntil: 0,
+          speedMultiplier: 1,
+          omniscienceUntil: 0
+        };
+
+        if (me?.pos) {
+          camera.position.set(me.pos.x, 1.7, me.pos.z);
+          yaw = me.rotY || 0;
+          pitch = 0;
+        }
+
+        renderPowerButtons(room);
+        showBanner(
+          state.role === 'wolf' ? '🐺 TU ES LE LOUP !' : '🏡 TU ES VILLAGEOIS !',
+          state.role === 'wolf'
+            ? 'Attends 10 secondes puis traque tous les villageois !'
+            : 'Cache-toi vite ! Tu as 10 secondes d’avance sur le Loup !',
+          3200
+        );
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 8. POUVOIRS & ATOUTS (INVISIBILITÉ, RUN!, POUF!, OMNISCIENCE)
+    // -----------------------------------------------------------------------
+    function renderPowerButtons(room) {
+      const container = document.getElementById('hud-powers');
+      if (!container) return;
+
+      const perksEnabled = room?.settings?.perksEnabled !== false;
+      if (!perksEnabled) {
+        container.innerHTML = `<div class="glass-panel px-3.5 py-2 rounded-xl text-xs text-slate-400 font-semibold">Atouts désactivés pour cette partie</div>`;
+        return;
+      }
+
+      if (state.role === 'wolf') {
+        const charges = state.powerCharges.omniscience;
+        container.innerHTML = `
+          <button
+            type="button"
+            data-power="omniscience"
+            ${charges <= 0 ? 'disabled' : ''}
+            class="btn-game glass-panel px-4 py-2.5 rounded-2xl border-amber-400/50 text-left disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          >
+            <div class="text-xs font-black text-amber-300">[1] 🧭 Omniscience (${charges}/2)</div>
+            <div class="text-[11px] text-slate-300">Direction villageois + Speed ×1.5 (3s)</div>
+          </button>
+        `;
+      } else {
+        const cInvis = state.powerCharges.invis;
+        const cRun = state.powerCharges.run;
+        const cPouf = state.powerCharges.pouf;
+        container.innerHTML = `
+          <button
+            type="button"
+            data-power="invis"
+            ${cInvis <= 0 || !state.alive ? 'disabled' : ''}
+            class="btn-game glass-panel px-3.5 py-2 rounded-2xl border-sky-400/40 text-left disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          >
+            <div class="text-xs font-black text-sky-300">[1] 👻 Invisibilité (${cInvis}/1)</div>
+            <div class="text-[10px] text-slate-300">Invisible 7s + Speed ×2 (-2 pts)</div>
+          </button>
+          <button
+            type="button"
+            data-power="run"
+            ${cRun <= 0 || !state.alive ? 'disabled' : ''}
+            class="btn-game glass-panel px-3.5 py-2 rounded-2xl border-emerald-400/40 text-left disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          >
+            <div class="text-xs font-black text-emerald-300">[2] ⚡ Run ! (${cRun}/2)</div>
+            <div class="text-[10px] text-slate-300">Speed ×2.5 pendant 4s (-2 pts)</div>
+          </button>
+          <button
+            type="button"
+            data-power="pouf"
+            ${cPouf <= 0 || !state.alive ? 'disabled' : ''}
+            class="btn-game glass-panel px-3.5 py-2 rounded-2xl border-purple-400/40 text-left disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          >
+            <div class="text-xs font-black text-purple-300">[3] 💨 Pouf ! (${cPouf}/2)</div>
+            <div class="text-[10px] text-slate-300">Échange de place avec le Loup (-2 pts)</div>
+          </button>
+        `;
+      }
+
+      container.querySelectorAll('[data-power]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activatePower(btn.getAttribute('data-power'));
+        });
+      });
+    }
+
+    async function activatePower(powerKey) {
+      const room = state.currentRoom;
+      if (!room || room.status !== 'playing' || room.roundState?.phase !== 'hunting') return;
+      if (room.settings?.perksEnabled === false) return;
+
+      const now = Date.now();
+
+      if (state.role === 'wolf' && powerKey === 'omniscience') {
+        if (state.powerCharges.omniscience <= 0) return;
+        state.powerCharges.omniscience -= 1;
+        state.activeEffects.omniscienceUntil = now + 3000;
+        state.activeEffects.speedBoostUntil = now + 3000;
+        state.activeEffects.speedMultiplier = 1.5;
+        playSound('power');
+        showBanner('🧭 OMNISCIENCE ACTIVÉE !', 'Direction des villageois révélée + Speed ×1.5 pendant 3s !', 2200);
+        renderPowerButtons(room);
+        return;
+      }
+
+      if (state.role !== 'villager' || !state.alive) return;
+
+      if (powerKey === 'invis' && state.powerCharges.invis > 0) {
+        state.powerCharges.invis -= 1;
+        state.powersUsedThisRound += 1;
+        state.activeEffects.invisUntil = now + 7000;
+        state.activeEffects.speedBoostUntil = now + 7000;
+        state.activeEffects.speedMultiplier = 2.0;
+        playSound('power');
+        showBanner('👻 INVISIBILITÉ !', 'Tu es invisible pendant 7s avec Speed ×2 !', 2200);
+        renderPowerButtons(room);
+        await syncPlayerStateToRoom(true);
+      } else if (powerKey === 'run' && state.powerCharges.run > 0) {
+        state.powerCharges.run -= 1;
+        state.powersUsedThisRound += 1;
+        state.activeEffects.speedBoostUntil = now + 4000;
+        state.activeEffects.speedMultiplier = 2.5;
+        playSound('power');
+        showBanner('⚡ RUN !', 'Vitesse ×2.5 pendant 4 secondes !', 2000);
+        renderPowerButtons(room);
+        await syncPlayerStateToRoom(true);
+      } else if (powerKey === 'pouf' && state.powerCharges.pouf > 0) {
+        const wolfId = room.roundState.wolfId;
+        const wolfPlayer = room.players?.[wolfId];
+        if (!wolfPlayer || !wolfPlayer.pos) return;
+
+        state.powerCharges.pouf -= 1;
+        state.powersUsedThisRound += 1;
+
+        const myOldPos = {
+          x: Number(camera.position.x.toFixed(2)),
+          y: 1.7,
+          z: Number(camera.position.z.toFixed(2))
+        };
+        const wolfOldPos = { ...wolfPlayer.pos };
+
+        camera.position.set(wolfOldPos.x, 1.7, wolfOldPos.z);
+        playSound('power');
+        showBanner('💨 POUF !', 'Tu as échangé ta position avec le Loup !', 2200);
+        renderPowerButtons(room);
+
+        await patchRoom(room.id, {
+          [`players.${wolfId}.pos`]: myOldPos,
+          [`players.${state.playerId}.pos`]: wolfOldPos,
+          [`players.${state.playerId}.powersUsedThisRound`]: state.powersUsedThisRound
+        });
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 9. FIN DE MANCHE, CALCUL DES POINTS & TABLEAU RÉCAPITULATIF
+    // -----------------------------------------------------------------------
+    async function concludeRound(room, summaryText) {
+      if (room.roundState?.phase === 'round_end') return;
+
+      const updatedPlayers = { ...(room.players || {}) };
+      Object.values(updatedPlayers).forEach((p) => {
+        if (p.role === 'villager' && p.alive) {
+          const penalty = (p.powersUsedThisRound || 0) * 2;
+          const gained = Math.max(0, 20 - penalty);
+          updatedPlayers[p.id] = {
+            ...p,
+            score: (p.score || 0) + gained
+          };
+        }
+      });
+
+      const maxRounds = room.settings?.maxRounds || 3;
+      const currentRound = room.roundState?.currentRound || 1;
+      const isFinal = currentRound >= maxRounds;
+
+      const nextRoundState = {
+        ...room.roundState,
+        phase: 'round_end',
+        summaryText
+      };
+
+      const nextRoom = {
+        ...room,
+        status: isFinal ? 'finished' : 'playing',
+        players: updatedPlayers,
+        roundState: nextRoundState
+      };
+
+      state.currentRoom = nextRoom;
+      broadcastLocalRoom(nextRoom);
+
+      if (!localModeOnly && db && currentUser) {
+        try {
+          await updateDoc(getRoomDocRef(room.id), {
+            status: nextRoom.status,
+            players: updatedPlayers,
+            roundState: nextRoundState
+          });
+        } catch (e) {}
+      }
+
+      renderRoundSummary(nextRoom);
+    }
+
+    function renderRoundSummary(room) {
+      const modal = document.getElementById('round-summary-modal');
+      if (!room || !room.roundState || room.roundState.phase !== 'round_end') {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        return;
+      }
+
+      if (document.pointerLockElement) {
+        try {
+          document.exitPointerLock();
+        } catch (e) {}
+      }
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      const maxRounds = room.settings?.maxRounds || 3;
+      const currentRound = room.roundState.currentRound || 1;
+      const isFinal = room.status === 'finished' || currentRound >= maxRounds;
+
+      document.getElementById('summary-tag').textContent = isFinal
+        ? '🏆 Fin de la partie'
+        : `Fin du Round ${currentRound} / ${maxRounds}`;
+      document.getElementById('summary-title').textContent = isFinal ? 'Classement Final' : 'Résultats de la manche';
+      document.getElementById('summary-desc').textContent = room.roundState.summaryText || '';
+
+      const sortedPlayers = Object.values(room.players || {}).sort((a, b) => (b.score || 0) - (a.score || 0));
+      document.getElementById('summary-scores-list').innerHTML = sortedPlayers
+        .map((p, i) => {
+          const roleBadge = p.role === 'wolf' ? '🐺 Loup' : p.alive ? '🏡 Survivant' : '💀 Trouvé';
+          return `
+            <div class="flex items-center justify-between px-4 py-3 rounded-xl bg-slate-900/90 border border-slate-800">
+              <div class="flex items-center gap-3">
+                <span class="font-black text-amber-400 w-5">#${i + 1}</span>
+                <div>
+                  <div class="font-bold text-sm text-white">${escapeHtml(p.pseudo)}</div>
+                  <div class="text-xs text-slate-400">${roleBadge}</div>
+                </div>
+              </div>
+              <div class="font-black text-base text-emerald-400">${p.score || 0} pts</div>
+            </div>
+          `;
+        })
+        .join('');
+
+      const actionBtn = document.getElementById('btn-next-or-menu');
+      const isHost = room.hostId === state.playerId;
+
+      if (isFinal) {
+        actionBtn.disabled = false;
+        actionBtn.textContent = 'Retourner au menu principal';
+        actionBtn.onclick = () => leaveCurrentRoom();
+      } else if (isHost) {
+        actionBtn.disabled = false;
+        actionBtn.textContent = `Lancer le Round ${currentRound + 1} →`;
+        actionBtn.onclick = () => startRoundNumber(room, currentRound + 1, false);
+      } else {
+        actionBtn.disabled = true;
+        actionBtn.textContent = 'En attente de l’hôte pour la manche suivante...';
+      }
+    }
+
     // -----------------------------------------------------------------------
     // 10. SYNCHRONISATION TEMPS RÉEL & LOGIQUE DE CHASSE / BOTS (V1.5 ATOMIQUE)
     // -----------------------------------------------------------------------
@@ -620,7 +1677,7 @@
         });
       }
 
-      state.localRooms.set(room.id, { ...room, players });
+      broadcastLocalRoom({ ...room, players });
       state.currentRoom = { ...room, players };
       updateRemotePlayerMeshes(players);
 
