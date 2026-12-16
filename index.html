@@ -465,1126 +465,7 @@
   <!-- ===================================================================== -->
   <script type="module">
     // -----------------------------------------------------------------------
-    // 1. CHARGEMENT FIABILISÉ DE THREE.JS (ESM avec repli automatique)
-    // -----------------------------------------------------------------------
-    let THREE;
-    try {
-      THREE = await import('https://esm.sh/three@0.160.0');
-    } catch (err1) {
-      console.warn('Repli Three.js vers jsDelivr...', err1);
-      THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/+esm');
-    }
-    window.THREE = THREE;
-
-    // -----------------------------------------------------------------------
-    // 2. IMPORTS FIREBASE FIRESTORE & AUTH
-    // -----------------------------------------------------------------------
-    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
-    import { getAuth, signInAnonymously, signInWithCustomToken } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
-    import {
-      getFirestore,
-      doc,
-      getDoc,
-      setDoc,
-      updateDoc,
-      deleteDoc,
-      onSnapshot,
-      collection
-    } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
-
-    // -----------------------------------------------------------------------
-    // 3. SYNTHÉTISEUR AUDIO NATIF (WEB AUDIO API — AUCUN FICHIER EXTERNE)
-    // -----------------------------------------------------------------------
-    let audioCtx = null;
-
-    function ensureAudio() {
-      try {
-        if (!audioCtx) {
-          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-          if (AudioContextClass) {
-            audioCtx = new AudioContextClass();
-          }
-        }
-        if (audioCtx && audioCtx.state === 'suspended') {
-          audioCtx.resume().catch(() => {});
-        }
-      } catch (e) {
-        // Ignorer si l'audio est bloqué par le navigateur
-      }
-    }
-
-    function playSound(type = 'click') {
-      try {
-        ensureAudio();
-        if (!audioCtx) return;
-
-        const now = audioCtx.currentTime;
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-
-        if (type === 'tick') {
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(660, now);
-          gain.gain.setValueAtTime(0.08, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-          osc.start(now);
-          osc.stop(now + 0.1);
-        } else if (type === 'run') {
-          osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(220, now);
-          osc.frequency.exponentialRampToValueAtTime(880, now + 0.35);
-          gain.gain.setValueAtTime(0.14, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
-          osc.start(now);
-          osc.stop(now + 0.42);
-        } else if (type === 'power') {
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(420, now);
-          osc.frequency.exponentialRampToValueAtTime(940, now + 0.22);
-          gain.gain.setValueAtTime(0.12, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-          osc.start(now);
-          osc.stop(now + 0.25);
-        } else if (type === 'pouf') {
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(900, now);
-          osc.frequency.exponentialRampToValueAtTime(160, now + 0.28);
-          gain.gain.setValueAtTime(0.16, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-          osc.start(now);
-          osc.stop(now + 0.32);
-        } else if (type === 'catch') {
-          osc.type = 'square';
-          osc.frequency.setValueAtTime(320, now);
-          osc.frequency.setValueAtTime(180, now + 0.12);
-          gain.gain.setValueAtTime(0.14, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-          osc.start(now);
-          osc.stop(now + 0.3);
-        } else {
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(520, now);
-          gain.gain.setValueAtTime(0.06, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-          osc.start(now);
-          osc.stop(now + 0.07);
-        }
-      } catch (e) {
-        // Sécurité audio
-      }
-    }
-
-    // -----------------------------------------------------------------------
-    // 4. CONFIGURATION FIREBASE & ÉTAT GLOBAL DE L'APPLICATION
-    // -----------------------------------------------------------------------
-    const appId = typeof __app_id !== 'undefined' ? __app_id : 'loup-villageois-3d-v1';
-    const rawConfig = typeof __firebase_config !== 'undefined' && __firebase_config
-      ? __firebase_config
-      : JSON.stringify({
-          apiKey: 'demo-key',
-          authDomain: 'demo.firebaseapp.com',
-          projectId: 'demo-loup-villageois-3d',
-          storageBucket: 'demo.appspot.com',
-          messagingSenderId: '000000000',
-          appId: '1:000000000:web:demo'
-        });
-    const firebaseConfig = JSON.parse(rawConfig);
-
-    let db = null;
-    let auth = null;
-    let currentUser = null;
-    let localModeOnly = false;
-
-    const state = {
-      playerId: 'player_' + Math.random().toString(36).slice(2, 10),
-      pseudo: 'Joueur_' + Math.floor(100 + Math.random() * 900),
-      currentRoomId: null,
-      currentRoom: null,
-      roomUnsub: null,
-      roomsListUnsub: null,
-      localRooms: new Map(), // Repli local si Firestore indisponible
-
-      // État local du joueur pendant la partie
-      role: 'villager', // 'wolf' | 'villager'
-      alive: true,
-      score: 0,
-      roundStartScore: 0,
-      powersUsedThisRound: 0,
-      powerCharges: {
-        invis: 1,       // Villageois : 1 utilisation (7s, speed 2)
-        run: 2,         // Villageois : 2 utilisations (speed 2.5)
-        pouf: 2,        // Villageois : 2 utilisations (échange de place avec le loup)
-        omniscience: 2  // Loup : 2 utilisations (direction villageois + speed 1.5 pendant 3s)
-      },
-      activeEffects: {
-        invisUntil: 0,
-        speedBoostUntil: 0,
-        speedMultiplier: 1,
-        omniscienceUntil: 0
-      },
-      lastSyncedAt: 0,
-      lastRoundProcessed: 0
-    };
-
-    // Constantes de gameplay
-    const MAP_HALF_SIZE = 58;
-    const BLINDFOLD_SECONDS = 10;
-    const NORMAL_HUNT_SECONDS = 60; // 1 minute à speed x1
-    const SPRINT_HUNT_SECONDS = 20; // 20 secondes à speed x2 (total 80s de chasse)
-    const TOTAL_HUNT_SECONDS = NORMAL_HUNT_SECONDS + SPRINT_HUNT_SECONDS;
-
-    // -----------------------------------------------------------------------
-    // 5. UTILITAIRES UI & TOASTS
-    // -----------------------------------------------------------------------
-    function showToast(message, type = 'info') {
-      const container = document.getElementById('toast-container');
-      const el = document.createElement('div');
-      const colorClass =
-        type === 'error'
-          ? 'bg-rose-950/95 border-rose-500/50 text-rose-100'
-          : type === 'success'
-          ? 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100'
-          : 'bg-slate-900/95 border-slate-600/60 text-slate-100';
-
-      el.className = `px-4 py-3 rounded-2xl border text-xs sm:text-sm font-semibold shadow-xl transition-all duration-300 ${colorClass}`;
-      el.textContent = message;
-      container.appendChild(el);
-
-      setTimeout(() => {
-        el.style.opacity = '0';
-        el.style.transform = 'translateY(-8px)';
-        setTimeout(() => el.remove(), 300);
-      }, 3200);
-    }
-
-    function setScreen(screenName) {
-      const menu = document.getElementById('screen-menu');
-      const browse = document.getElementById('screen-browse');
-      const lobby = document.getElementById('screen-lobby');
-      const hud = document.getElementById('hud-game');
-      const crosshair = document.getElementById('crosshair');
-
-      menu.classList.add('hidden');
-      menu.classList.remove('flex');
-
-      browse.classList.add('hidden');
-      browse.classList.remove('flex');
-
-      lobby.classList.add('hidden');
-      lobby.classList.remove('flex');
-
-      hud.classList.add('hidden');
-      crosshair.classList.add('hidden');
-
-      if (screenName === 'menu') {
-        menu.classList.remove('hidden');
-        menu.classList.add('flex');
-        if (document.pointerLockElement) document.exitPointerLock();
-      } else if (screenName === 'browse') {
-        browse.classList.remove('hidden');
-        browse.classList.add('flex');
-        if (document.pointerLockElement) document.exitPointerLock();
-      } else if (screenName === 'lobby') {
-        lobby.classList.remove('hidden');
-        lobby.classList.add('flex');
-        if (document.pointerLockElement) document.exitPointerLock();
-      } else if (screenName === 'game') {
-        hud.classList.remove('hidden');
-        crosshair.classList.remove('hidden');
-      }
-    }
-
-    function showBanner(title, subtitle = '', durationMs = 2400) {
-      const banner = document.getElementById('hud-banner');
-      document.getElementById('hud-banner-title').textContent = title;
-      document.getElementById('hud-banner-sub').textContent = subtitle;
-      banner.classList.remove('hidden');
-      clearTimeout(showBanner._timer);
-      showBanner._timer = setTimeout(() => {
-        banner.classList.add('hidden');
-      }, durationMs);
-    }
-
-    // -----------------------------------------------------------------------
-    // 6. INITIALISATION FIREBASE (AUTH + FIRESTORE)
-    // -----------------------------------------------------------------------
-    async function initFirebase() {
-      const badge = document.getElementById('conn-badge');
-      try {
-        const app = initializeApp(firebaseConfig);
-        auth = getAuth(app);
-        db = getFirestore(app);
-
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
-        }
-
-        currentUser = auth.currentUser;
-        if (currentUser?.uid) {
-          state.playerId = currentUser.uid;
-        }
-
-        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span> Multijoueur en ligne`;
-        badge.className = 'inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-400/30';
-      } catch (err) {
-        console.warn('Firestore en mode local autonome :', err);
-        localModeOnly = true;
-        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span> Mode local / Bots`;
-        badge.className = 'inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-400/30';
-      }
-    }
-
-    function getRoomsCollectionRef() {
-      return collection(db, 'artifacts', appId, 'public', 'data', 'rooms');
-    }
-
-    function getRoomDocRef(roomId) {
-      return doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
-    }
-
-    // -----------------------------------------------------------------------
-    // 7. GESTION DES SALONS (CRÉATION, LISTE, ATTENTE, BOTS)
-    // -----------------------------------------------------------------------
-    function generateRoomCode() {
-      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-      let code = '';
-      for (let i = 0; i < 6; i++) {
-        code += chars[Math.floor(Math.random() * chars.length)];
-      }
-      return code;
-    }
-
-    async function writeRoom(roomData) {
-      state.currentRoom = roomData;
-      state.localRooms.set(roomData.id, roomData);
-      renderRoomsList();
-      if (state.currentRoomId === roomData.id) {
-        onRoomSnapshotData(roomData);
-      }
-
-      if (!localModeOnly && db && currentUser) {
-        try {
-          await setDoc(getRoomDocRef(roomData.id), roomData);
-        } catch (e) {
-          console.error('Erreur écriture salle Firestore:', e);
-        }
-      }
-    }
-
-    async function patchRoom(roomId, partial) {
-      const base = state.localRooms.get(roomId) || state.currentRoom;
-      if (!base) return;
-      const updated = { ...base, ...partial };
-      state.localRooms.set(roomId, updated);
-      if (state.currentRoomId === roomId) {
-        state.currentRoom = updated;
-        onRoomSnapshotData(updated);
-      }
-
-      if (!localModeOnly && db && currentUser) {
-        try {
-          await updateDoc(getRoomDocRef(roomId), partial);
-        } catch (e) {
-          console.error('Erreur mise à jour salle Firestore:', e);
-        }
-      }
-    }
-
-    async function createRoom() {
-      playSound('click');
-      const pseudoInput = document.getElementById('input-pseudo').value.trim();
-      if (pseudoInput) state.pseudo = pseudoInput;
-
-      const roomCode = generateRoomCode();
-      const roomId = `room_${roomCode}`;
-      const now = Date.now();
-
-      const newRoom = {
-        id: roomId,
-        code: roomCode,
-        name: `Partie de ${state.pseudo}`,
-        hostId: state.playerId,
-        status: 'waiting', // 'waiting' | 'playing' | 'finished'
-        createdAt: now,
-        settings: {
-          maxRounds: 3,
-          perksEnabled: true
-        },
-        roundState: {
-          currentRound: 0,
-          phase: 'none', // 'none' | 'wolf_blind' | 'hunting' | 'round_end' | 'match_end'
-          phaseStartAt: 0,
-          wolfId: null,
-          roundSummary: null
-        },
-        players: {
-          [state.playerId]: {
-            id: state.playerId,
-            pseudo: state.pseudo,
-            isBot: false,
-            ready: true,
-            role: 'villager',
-            alive: true,
-            invisible: false,
-            score: 0,
-            pos: { x: 0, y: 1.7, z: 18 },
-            rotY: 0,
-            lastActionText: ''
-          }
-        }
-      };
-
-      state.currentRoomId = roomId;
-      await writeRoom(newRoom);
-      subscribeToRoom(roomId);
-      setScreen('lobby');
-      showToast(`Salle ${roomCode} créée !`, 'success');
-    }
-
-    function subscribeToAllRooms() {
-      if (state.roomsListUnsub) {
-        state.roomsListUnsub();
-        state.roomsListUnsub = null;
-      }
-
-      renderRoomsList();
-
-      if (!localModeOnly && db && currentUser) {
-        try {
-          state.roomsListUnsub = onSnapshot(
-            getRoomsCollectionRef(),
-            (snap) => {
-              state.localRooms.clear();
-              snap.forEach((docSnap) => {
-                const data = docSnap.data();
-                if (data && data.id) {
-                  state.localRooms.set(data.id, data);
-                }
-              });
-              renderRoomsList();
-            },
-            (err) => {
-              console.warn('Erreur écoute salles:', err);
-              renderRoomsList();
-            }
-          );
-        } catch (e) {
-          renderRoomsList();
-        }
-      }
-    }
-
-    function renderRoomsList() {
-      const listEl = document.getElementById('rooms-list');
-      if (!listEl) return;
-
-      const rooms = Array.from(state.localRooms.values())
-        .filter((r) => r && r.players && Object.keys(r.players).length > 0)
-        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-
-      if (rooms.length === 0) {
-        listEl.innerHTML = `
-          <div class="text-center py-10 px-4 rounded-2xl bg-slate-900/60 border border-slate-800">
-            <div class="text-2xl mb-2">🏕️</div>
-            <div class="font-bold text-slate-200">Aucune partie active pour l'instant</div>
-            <div class="text-xs text-slate-400 mt-1">Clique sur « Créer une partie » pour ouvrir ta propre salle !</div>
-          </div>
-        `;
-        return;
-      }
-
-      listEl.innerHTML = rooms
-        .map((room) => {
-          const playerList = Object.values(room.players || {});
-          const statusText =
-            room.status === 'waiting'
-              ? 'En attente'
-              : room.status === 'playing'
-              ? 'En cours'
-              : 'Terminée';
-          const statusColor =
-            room.status === 'waiting'
-              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30'
-              : room.status === 'playing'
-              ? 'bg-amber-500/20 text-amber-300 border-amber-400/30'
-              : 'bg-slate-700/50 text-slate-300 border-slate-600';
-
-          const perksLabel = room.settings?.perksEnabled !== false ? 'Atouts : Oui' : 'Atouts : Non';
-          const roundsLabel = `${room.settings?.maxRounds || 3} Rounds`;
-          const canJoin = room.status === 'waiting' && playerList.length < 8;
-
-          return `
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-slate-900/80 border border-slate-800 hover:border-slate-600 transition">
-              <div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="font-extrabold text-white text-base">${escapeHtml(room.name || 'Salon')}</span>
-                  <span class="px-2 py-0.5 rounded bg-slate-800 text-amber-300 font-mono text-xs font-bold">#${escapeHtml(room.code || '')}</span>
-                  <span class="px-2.5 py-0.5 rounded-full border text-xs font-bold ${statusColor}">${statusText}</span>
-                </div>
-                <div class="flex flex-wrap items-center gap-3 text-xs text-slate-400 mt-2">
-                  <span>👥 ${playerList.length}/8 joueurs</span>
-                  <span>🔄 ${roundsLabel}</span>
-                  <span>✨ ${perksLabel}</span>
-                </div>
-              </div>
-              <button
-                type="button"
-                data-join-room="${escapeHtml(room.id)}"
-                ${canJoin ? '' : 'disabled'}
-                class="btn-game px-5 py-2.5 rounded-xl font-extrabold text-sm cursor-pointer ${
-                  canJoin
-                    ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                    : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                }"
-              >
-                ${canJoin ? 'Rejoindre' : room.status === 'playing' ? 'En jeu' : 'Complet'}
-              </button>
-            </div>
-          `;
-        })
-        .join('');
-
-      listEl.querySelectorAll('[data-join-room]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const roomId = btn.getAttribute('data-join-room');
-          joinRoom(roomId);
-        });
-      });
-    }
-
-    async function joinRoom(roomId) {
-      playSound('click');
-      const pseudoInput = document.getElementById('input-pseudo').value.trim();
-      if (pseudoInput) state.pseudo = pseudoInput;
-
-      let room = state.localRooms.get(roomId);
-      if (!room && !localModeOnly && db && currentUser) {
-        const snap = await getDoc(getRoomDocRef(roomId));
-        if (snap.exists()) room = snap.data();
-      }
-
-      if (!room) {
-        showToast('Cette partie est introuvable.', 'error');
-        return;
-      }
-      if (room.status !== 'waiting') {
-        showToast('Cette partie a déjà commencé.', 'error');
-        return;
-      }
-
-      const players = { ...(room.players || {}) };
-      if (Object.keys(players).length >= 8) {
-        showToast('Le salon est complet.', 'error');
-        return;
-      }
-
-      players[state.playerId] = {
-        id: state.playerId,
-        pseudo: state.pseudo,
-        isBot: false,
-        ready: true,
-        role: 'villager',
-        alive: true,
-        invisible: false,
-        score: 0,
-        pos: { x: 2, y: 1.7, z: 18 },
-        rotY: 0,
-        lastActionText: ''
-      };
-
-      state.currentRoomId = room.id;
-      await patchRoom(room.id, { players });
-      subscribeToRoom(room.id);
-      setScreen('lobby');
-      showToast(`Tu as rejoint ${room.code} !`, 'success');
-    }
-
-    async function addBotToLobby() {
-      playSound('click');
-      const room = state.currentRoom;
-      if (!room || room.status !== 'waiting') return;
-
-      const players = { ...(room.players || {}) };
-      const botCount = Object.values(players).filter((p) => p.isBot).length + 1;
-      const botId = `bot_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-      const botNames = ['Barnabé', 'Clémentine', 'Gaston', 'Rosalie', ' Nestor', 'Margaux', 'Gustave'];
-      const name = `Bot_${botNames[(botCount - 1) % botNames.length]}`;
-
-      players[botId] = {
-        id: botId,
-        pseudo: name,
-        isBot: true,
-        ready: true,
-        role: 'villager',
-        alive: true,
-        invisible: false,
-        score: 0,
-        pos: {
-          x: (Math.random() - 0.5) * 30,
-          y: 1.7,
-          z: 10 + Math.random() * 15
-        },
-        rotY: Math.random() * Math.PI * 2,
-        lastActionText: ''
-      };
-
-      await patchRoom(room.id, { players });
-      showToast(`${name} a rejoint le salon.`, 'info');
-    }
-
-    async function updateLobbySettings(partialSettings) {
-      const room = state.currentRoom;
-      if (!room || room.hostId !== state.playerId) return;
-      const merged = {
-        maxRounds: room.settings?.maxRounds || 3,
-        perksEnabled: room.settings?.perksEnabled !== false,
-        ...partialSettings
-      };
-      await patchRoom(room.id, { settings: merged });
-    }
-
-    async function leaveCurrentRoom() {
-      playSound('click');
-      const room = state.currentRoom;
-      if (state.roomUnsub) {
-        state.roomUnsub();
-        state.roomUnsub = null;
-      }
-
-      if (room && room.id) {
-        const players = { ...(room.players || {}) };
-        delete players[state.playerId];
-
-        const remainingHumansOrBots = Object.values(players);
-        if (remainingHumansOrBots.length === 0 || room.hostId === state.playerId) {
-          state.localRooms.delete(room.id);
-          if (!localModeOnly && db && currentUser) {
-            try {
-              await deleteDoc(getRoomDocRef(room.id));
-            } catch (e) {}
-          }
-        } else {
-          await patchRoom(room.id, { players });
-        }
-      }
-
-      state.currentRoomId = null;
-      state.currentRoom = null;
-      document.getElementById('wolf-blindfold').classList.add('hidden');
-      document.getElementById('wolf-blindfold').classList.remove('flex');
-      document.getElementById('round-summary-modal').classList.add('hidden');
-      document.getElementById('round-summary-modal').classList.remove('flex');
-      setScreen('menu');
-    }
-
-    function subscribeToRoom(roomId) {
-      if (state.roomUnsub) {
-        state.roomUnsub();
-        state.roomUnsub = null;
-      }
-
-      if (state.localRooms.has(roomId)) {
-        onRoomSnapshotData(state.localRooms.get(roomId));
-      }
-
-      if (!localModeOnly && db && currentUser) {
-        try {
-          state.roomUnsub = onSnapshot(
-            getRoomDocRef(roomId),
-            (snap) => {
-              if (!snap.exists()) {
-                state.currentRoom = null;
-                state.currentRoomId = null;
-                setScreen('menu');
-                showToast('Le salon a été fermé par l’hôte.', 'info');
-                return;
-              }
-              const data = snap.data();
-              state.localRooms.set(roomId, data);
-              onRoomSnapshotData(data);
-            },
-            (err) => {
-              console.warn('Erreur écoute salon:', err);
-            }
-          );
-        } catch (e) {}
-      }
-    }
-
-    function renderLobbyUI(room) {
-      document.getElementById('lobby-room-code').textContent = room.code || '------';
-      document.getElementById('lobby-room-name').textContent = room.name || 'Salon de jeu';
-
-      const statusBadge = document.getElementById('lobby-status-badge');
-      statusBadge.textContent = room.status === 'waiting' ? 'En attente de joueurs' : 'Partie lancée';
-
-      const players = Object.values(room.players || {});
-      document.getElementById('lobby-player-count').textContent = String(players.length);
-
-      const listEl = document.getElementById('lobby-players-list');
-      listEl.innerHTML = players
-        .map((p) => {
-          const isHost = p.id === room.hostId;
-          return `
-            <div class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-950/75 border border-slate-800">
-              <div class="flex items-center gap-2.5">
-                <span class="w-2.5 h-2.5 rounded-full ${p.isBot ? 'bg-indigo-400' : 'bg-emerald-400'}"></span>
-                <span class="font-bold text-sm text-white">${escapeHtml(p.pseudo)}</span>
-                ${p.isBot ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded bg-indigo-500/20 text-indigo-300">BOT</span>' : ''}
-                ${isHost ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded bg-amber-500/20 text-amber-300">HÔTE</span>' : ''}
-              </div>
-              <span class="text-xs font-semibold text-slate-400">${p.score || 0} pts</span>
-            </div>
-          `;
-        })
-        .join('');
-
-      const isHost = room.hostId === state.playerId;
-      const roundsSelect = document.getElementById('setting-rounds');
-      roundsSelect.value = String(room.settings?.maxRounds || 3);
-      roundsSelect.disabled = !isHost;
-
-      const perksYesBtn = document.getElementById('setting-perks-yes');
-      const perksNoBtn = document.getElementById('setting-perks-no');
-      const perksEnabled = room.settings?.perksEnabled !== false;
-
-      perksYesBtn.disabled = !isHost;
-      perksNoBtn.disabled = !isHost;
-
-      if (perksEnabled) {
-        perksYesBtn.className = 'py-2.5 px-3 rounded-xl font-bold text-sm border transition cursor-pointer bg-emerald-500/20 text-emerald-300 border-emerald-400';
-        perksNoBtn.className = 'py-2.5 px-3 rounded-xl font-bold text-sm border transition cursor-pointer bg-slate-950 text-slate-400 border-slate-700';
-      } else {
-        perksNoBtn.className = 'py-2.5 px-3 rounded-xl font-bold text-sm border transition cursor-pointer bg-rose-500/20 text-rose-300 border-rose-400';
-        perksYesBtn.className = 'py-2.5 px-3 rounded-xl font-bold text-sm border transition cursor-pointer bg-slate-950 text-slate-400 border-slate-700';
-      }
-
-      const startBtn = document.getElementById('btn-start-match');
-      const minHint = document.getElementById('lobby-min-hint');
-      const enoughPlayers = players.length >= 2;
-
-      if (!enoughPlayers) {
-        minHint.textContent = '⚠️ Minimum 2 joueurs requis pour lancer la partie (tu peux aussi ajouter un Bot pour tester).';
-        minHint.className = 'mt-3 text-xs text-amber-300/90 font-medium';
-      } else {
-        minHint.textContent = '✓ Nombre de joueurs suffisant ! Prêt à lancer la partie.';
-        minHint.className = 'mt-3 text-xs text-emerald-300/90 font-medium';
-      }
-
-      startBtn.disabled = !(isHost && enoughPlayers);
-      startBtn.textContent = isHost
-        ? enoughPlayers
-          ? 'Lancer la partie'
-          : 'Attente d’un 2e joueur...'
-        : 'En attente du lancement par l’hôte...';
-    }
-
-    // -----------------------------------------------------------------------
-    // 8. DÉMARRAGE DES ROUNDS & RÈGLES DE SCORE (LOUP / VILLAGEOIS)
-    // -----------------------------------------------------------------------
-    async function startMatch() {
-      const room = state.currentRoom;
-      if (!room || room.hostId !== state.playerId) return;
-
-      const playerIds = Object.keys(room.players || {});
-      if (playerIds.length < 2) {
-        showToast('Il faut au moins 2 joueurs pour lancer la partie.', 'error');
-        return;
-      }
-
-      playSound('run');
-      await startRound(1);
-    }
-
-    async function startRound(roundNumber) {
-      const room = state.currentRoom;
-      if (!room) return;
-
-      const playerIds = Object.keys(room.players || {});
-      if (playerIds.length < 2) return;
-
-      // Choix aléatoire d'un loup (évite si possible de répéter le même loup deux rounds d'affilée)
-      const previousWolf = room.roundState?.wolfId;
-      const candidates = playerIds.length > 1 ? playerIds.filter((id) => id !== previousWolf) : playerIds;
-      const wolfId = candidates[Math.floor(Math.random() * candidates.length)];
-
-      const updatedPlayers = {};
-      playerIds.forEach((id, idx) => {
-        const prev = room.players[id];
-        const isWolf = id === wolfId;
-        const angle = (idx / playerIds.length) * Math.PI * 2;
-        const spawnRadius = isWolf ? 4 : 26;
-
-        updatedPlayers[id] = {
-          ...prev,
-          role: isWolf ? 'wolf' : 'villager',
-          alive: true,
-          invisible: false,
-          pos: {
-            x: Math.cos(angle) * spawnRadius,
-            y: 1.7,
-            z: Math.sin(angle) * spawnRadius
-          },
-          rotY: 0,
-          lastActionText: ''
-        };
-      });
-
-      const now = Date.now();
-      await patchRoom(room.id, {
-        status: 'playing',
-        players: updatedPlayers,
-        roundState: {
-          currentRound: roundNumber,
-          phase: 'wolf_blind',
-          phaseStartAt: now,
-          wolfId,
-          roundSummary: null
-        }
-      });
-    }
-
-    function applyLocalRoundSetup(room) {
-      const rState = room.roundState;
-      if (!rState || !rState.currentRound) return;
-
-      if (state.lastRoundProcessed !== rState.currentRound) {
-        state.lastRoundProcessed = rState.currentRound;
-        const me = room.players?.[state.playerId];
-        state.role = me?.role || 'villager';
-        state.alive = me?.alive !== false;
-        state.score = me?.score || 0;
-        state.roundStartScore = state.score;
-        state.powersUsedThisRound = 0;
-
-        state.powerCharges = {
-          invis: 1,
-          run: 2,
-          pouf: 2,
-          omniscience: 2
-        };
-        state.activeEffects = {
-          invisUntil: 0,
-          speedBoostUntil: 0,
-          speedMultiplier: 1,
-          omniscienceUntil: 0
-        };
-
-        // Placer la caméra 3D à la position de départ
-        if (me?.pos && camera) {
-          camera.position.set(me.pos.x, me.pos.y || 1.7, me.pos.z);
-          yaw = me.rotY || 0;
-          pitch = 0;
-          velY = 0;
-        }
-
-        // Fermer le modal de fin de round si ouvert
-        document.getElementById('round-summary-modal').classList.add('hidden');
-        document.getElementById('round-summary-modal').classList.remove('flex');
-
-        setScreen('game');
-        renderPowersHUD();
-      }
-    }
-
-    async function concludeRound(room, reasonText) {
-      if (!room || room.hostId !== state.playerId) return;
-      if (room.roundState?.phase === 'round_end' || room.roundState?.phase === 'match_end') return;
-
-      const updatedPlayers = { ...(room.players || {}) };
-      const wolfId = room.roundState?.wolfId;
-
-      // Chaque villageois encore vivant gagne 20 points (-2 points par pouvoir utilisé durant la manche)
-      Object.values(updatedPlayers).forEach((p) => {
-        if (p.role === 'villager' && p.alive) {
-          const used = p.powersUsedThisRound || 0;
-          const gain = Math.max(0, 20 - used * 2);
-          updatedPlayers[p.id] = {
-            ...p,
-            score: (p.score || 0) + gain
-          };
-        }
-      });
-
-      const currentRound = room.roundState?.currentRound || 1;
-      const maxRounds = room.settings?.maxRounds || 3;
-      const isLastRound = currentRound >= maxRounds;
-
-      await patchRoom(room.id, {
-        status: isLastRound ? 'finished' : 'playing',
-        players: updatedPlayers,
-        roundState: {
-          ...room.roundState,
-          phase: isLastRound ? 'match_end' : 'round_end',
-          roundSummary: {
-            round: currentRound,
-            maxRounds,
-            reason: reasonText,
-            wolfName: updatedPlayers[wolfId]?.pseudo || 'Le Loup',
-            isMatchEnd: isLastRound
-          }
-        }
-      });
-    }
-
-    function renderRoundSummary(room) {
-      const modal = document.getElementById('round-summary-modal');
-      const rState = room.roundState;
-      if (!rState || (rState.phase !== 'round_end' && rState.phase !== 'match_end')) {
-        modal.classList.add('hidden');
-        modal.classList.remove('flex');
-        return;
-      }
-
-      if (document.pointerLockElement) {
-        document.exitPointerLock();
-      }
-
-      const summary = rState.roundSummary || {};
-      const isMatchEnd = rState.phase === 'match_end';
-      const isHost = room.hostId === state.playerId;
-
-      document.getElementById('summary-tag').textContent = isMatchEnd
-        ? `Fin de la partie (${summary.round || 1}/${summary.maxRounds || 3})`
-        : `Fin du Round ${summary.round || 1} / ${summary.maxRounds || 3}`;
-      document.getElementById('summary-title').textContent = isMatchEnd
-        ? '🏆 Classement Final'
-        : 'Résultats de la manche';
-      document.getElementById('summary-desc').textContent = summary.reason || 'La manche est terminée.';
-
-      const sorted = Object.values(room.players || {}).sort((a, b) => (b.score || 0) - (a.score || 0));
-      document.getElementById('summary-scores-list').innerHTML = sorted
-        .map((p, idx) => `
-          <div class="flex items-center justify-between px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
-            <div class="flex items-center gap-2.5">
-              <span class="text-xs font-black text-amber-400">#${idx + 1}</span>
-              <span class="font-bold text-sm text-white">${escapeHtml(p.pseudo)}</span>
-              <span class="text-xs text-slate-400">${p.role === 'wolf' ? '🐺 Loup' : '🏡 Villageois'}</span>
-            </div>
-            <span class="font-black text-sm text-emerald-300">${p.score || 0} pts</span>
-          </div>
-        `)
-        .join('');
-
-      const actionBtn = document.getElementById('btn-next-or-menu');
-      if (isMatchEnd) {
-        actionBtn.textContent = 'Retourner au menu principal';
-        actionBtn.onclick = () => {
-          leaveCurrentRoom();
-        };
-      } else if (isHost) {
-        actionBtn.disabled = false;
-        actionBtn.textContent = `Lancer le Round ${(summary.round || 1) + 1}`;
-        actionBtn.onclick = () => {
-          startRound((summary.round || 1) + 1);
-        };
-      } else {
-        actionBtn.disabled = true;
-        actionBtn.textContent = 'En attente du round suivant par l’hôte...';
-      }
-
-      modal.classList.remove('hidden');
-      modal.classList.add('flex');
-    }
-
-    // -----------------------------------------------------------------------
-    // 9. POUVOIRS (VILLAGEOIS & LOUP)
-    // -----------------------------------------------------------------------
-    function renderPowersHUD() {
-      const container = document.getElementById('hud-powers');
-      if (!container) return;
-
-      const perksEnabled = state.currentRoom?.settings?.perksEnabled !== false;
-      if (!perksEnabled) {
-        container.innerHTML = `
-          <div class="glass-panel px-4 py-2.5 rounded-2xl text-xs font-semibold text-slate-400">
-            Atouts désactivés pour cette partie
-          </div>
-        `;
-        return;
-      }
-
-      if (!state.alive && state.role === 'villager') {
-        container.innerHTML = `
-          <div class="glass-panel px-4 py-2.5 rounded-2xl text-xs font-bold text-rose-300">
-            👻 Tu as été trouvé — Mode spectateur actif
-          </div>
-        `;
-        return;
-      }
-
-      if (state.role === 'wolf') {
-        const charges = state.powerCharges.omniscience;
-        container.innerHTML = `
-          <button
-            type="button"
-            data-power="omniscience"
-            ${charges > 0 ? '' : 'disabled'}
-            class="btn-game glass-panel px-4 py-3 rounded-2xl border border-amber-400/40 text-left cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-          >
-            <div class="flex items-center justify-between gap-3">
-              <span class="text-xs font-black uppercase text-amber-300">[1] Omniscience</span>
-              <span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 text-xs font-black">${charges}x</span>
-            </div>
-            <div class="text-[11px] text-slate-300 mt-0.5">Direction villageois + Speed ×1.5 (3s)</div>
-          </button>
-        `;
-      } else {
-        container.innerHTML = `
-          <button
-            type="button"
-            data-power="invis"
-            ${state.powerCharges.invis > 0 ? '' : 'disabled'}
-            class="btn-game glass-panel px-3.5 py-2.5 rounded-2xl border border-sky-400/40 text-left cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-black uppercase text-sky-300">[1] Invisibilité</span>
-              <span class="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 text-xs font-black">${state.powerCharges.invis}x</span>
-            </div>
-            <div class="text-[11px] text-slate-300 mt-0.5">7s invisible + Speed ×2</div>
-          </button>
-
-          <button
-            type="button"
-            data-power="run"
-            ${state.powerCharges.run > 0 ? '' : 'disabled'}
-            class="btn-game glass-panel px-3.5 py-2.5 rounded-2xl border border-emerald-400/40 text-left cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-black uppercase text-emerald-300">[2] Run !</span>
-              <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 text-xs font-black">${state.powerCharges.run}x</span>
-            </div>
-            <div class="text-[11px] text-slate-300 mt-0.5">Sprint Speed ×2.5 (4s)</div>
-          </button>
-
-          <button
-            type="button"
-            data-power="pouf"
-            ${state.powerCharges.pouf > 0 ? '' : 'disabled'}
-            class="btn-game glass-panel px-3.5 py-2.5 rounded-2xl border border-purple-400/40 text-left cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-black uppercase text-purple-300">[3] Pouf !</span>
-              <span class="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-200 text-xs font-black">${state.powerCharges.pouf}x</span>
-            </div>
-            <div class="text-[11px] text-slate-300 mt-0.5">Échange de place avec le Loup</div>
-          </button>
-        `;
-      }
-
-      container.querySelectorAll('[data-power]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          activatePower(btn.getAttribute('data-power'));
-        });
-      });
-    }
-
-    async function activatePower(powerKey) {
-      const room = state.currentRoom;
-      if (!room || room.roundState?.phase !== 'hunting') return;
-      if (room.settings?.perksEnabled === false) return;
-      if (state.role === 'villager' && !state.alive) return;
-
-      const now = Date.now();
-
-      if (state.role === 'wolf' && powerKey === 'omniscience') {
-        if (state.powerCharges.omniscience <= 0) return;
-        state.powerCharges.omniscience -= 1;
-        state.powersUsedThisRound += 1;
-        state.activeEffects.omniscienceUntil = now + 3000;
-        state.activeEffects.speedBoostUntil = now + 3000;
-        state.activeEffects.speedMultiplier = Math.max(state.activeEffects.speedMultiplier, 1.5);
-
-        playSound('power');
-        showBanner('🧭 OMNISCIENCE ACTIVÉE !', 'Direction des villageois révélée + Speed ×1.5 pendant 3s', 2500);
-        renderPowersHUD();
-        await syncPlayerStateToRoom(true);
-        return;
-      }
-
-      if (state.role === 'villager') {
-        if (powerKey === 'invis') {
-          if (state.powerCharges.invis <= 0) return;
-          state.powerCharges.invis -= 1;
-          state.powersUsedThisRound += 1;
-          state.activeEffects.invisUntil = now + 7000;
-          state.activeEffects.speedBoostUntil = now + 7000;
-          state.activeEffects.speedMultiplier = Math.max(state.activeEffects.speedMultiplier, 2.0);
-
-          playSound('power');
-          showBanner('👻 INVISIBILITÉ !', 'Invisible pendant 7s + Speed ×2', 2200);
-          renderPowersHUD();
-          await syncPlayerStateToRoom(true);
-          return;
-        }
-
-        if (powerKey === 'run') {
-          if (state.powerCharges.run <= 0) return;
-          state.powerCharges.run -= 1;
-          state.powersUsedThisRound += 1;
-          state.activeEffects.speedBoostUntil = now + 4000;
-          state.activeEffects.speedMultiplier = Math.max(state.activeEffects.speedMultiplier, 2.5);
-
-          playSound('power');
-          showBanner('⚡ RUN !', 'Vitesse boostée à Speed ×2.5 pendant 4s !', 2000);
-          renderPowersHUD();
-          await syncPlayerStateToRoom(true);
-          return;
-        }
-
-        if (powerKey === 'pouf') {
-          if (state.powerCharges.pouf <= 0) return;
-          const wolfId = room.roundState?.wolfId;
-          const wolfPlayer = room.players?.[wolfId];
-          if (!wolfPlayer || !wolfPlayer.pos) return;
-
-          state.powerCharges.pouf -= 1;
-          state.powersUsedThisRound += 1;
-
-          const myOldPos = {
-            x: camera.position.x,
-            y: camera.position.y,
-            z: camera.position.z
-          };
-          const wolfOldPos = {
-            x: wolfPlayer.pos.x,
-            y: wolfPlayer.pos.y || 1.7,
-            z: wolfPlayer.pos.z
-          };
-
-          // Téléportation locale du villageois vers la position du loup
-          camera.position.set(wolfOldPos.x, wolfOldPos.y, wolfOldPos.z);
-
-          const players = { ...(room.players || {}) };
-          if (players[state.playerId]) {
-            players[state.playerId] = {
-              ...players[state.playerId],
-              pos: wolfOldPos,
-              powersUsedThisRound: state.powersUsedThisRound
-            };
-          }
-          if (players[wolfId]) {
-            players[wolfId] = {
-              ...players[wolfId],
-              pos: myOldPos,
-              lastActionText: 'POUF ! Échange de place !'
-            };
-          }
-
-          playSound('pouf');
-          showBanner('💨 POUF !', 'Tu as échangé ta place avec le Loup !', 2200);
-          renderPowersHUD();
-          await patchRoom(room.id, { players });
-        }
-      }
-    }
-
-    // -----------------------------------------------------------------------
-    // 10. SYNCHRONISATION TEMPS RÉEL & LOGIQUE DE CHASSE / BOTS
+    // 10. SYNCHRONISATION TEMPS RÉEL & LOGIQUE DE CHASSE / BOTS (V1.5 ATOMIQUE)
     // -----------------------------------------------------------------------
     let lastHostTickAt = 0;
 
@@ -1593,7 +474,7 @@
       if (!room || room.status !== 'playing') return;
 
       const now = Date.now();
-      if (!force && now - state.lastSyncedAt < 65) return;
+      if (!force && now - state.lastSyncedAt < 85) return;
       state.lastSyncedAt = now;
 
       const isInvis = now < state.activeEffects.invisUntil;
@@ -1601,7 +482,7 @@
       const me = players[state.playerId];
       if (!me) return;
 
-      players[state.playerId] = {
+      const myUpdatedData = {
         ...me,
         role: state.role,
         alive: state.alive,
@@ -1615,6 +496,12 @@
         },
         rotY: Number(yaw.toFixed(3)),
         updatedAt: now
+      };
+      players[state.playerId] = myUpdatedData;
+
+      // Construction d'un patch Firestore ciblé par clé de joueur pour éviter d'écraser les autres joueurs
+      const atomicPatch = {
+        [`players.${state.playerId}`]: myUpdatedData
       };
 
       // Si le joueur est le Loup pendant la phase de chasse, vérifier les captures
@@ -1630,13 +517,18 @@
             const dist = Math.hypot(dx, dz);
             if (dist < 2.65) {
               caughtAny = true;
-              players[other.id] = {
+              const caughtObj = {
                 ...other,
                 alive: false,
                 lastActionText: `Trouvé par ${state.pseudo} !`
               };
+              players[other.id] = caughtObj;
+              atomicPatch[`players.${other.id}`] = caughtObj;
+
               state.score += pointsForWolf;
-              players[state.playerId].score = state.score;
+              myUpdatedData.score = state.score;
+              atomicPatch[`players.${state.playerId}.score`] = state.score;
+
               showBanner(
                 `🎯 ${other.pseudo} TROUVÉ !`,
                 `+${pointsForWolf} points (${elapsedHuntSec <= NORMAL_HUNT_SECONDS ? 'avant 1 min' : 'durant les 20s sprint'})`,
@@ -1651,9 +543,9 @@
         }
       }
 
-      // L'hôte met à jour les bots à intervalle régulier (~120ms) pour éviter de saturer Firestore
-      if (room.hostId === state.playerId && room.roundState?.phase === 'hunting' && now - lastHostTickAt >= 120) {
-        const dtHost = Math.min(0.25, (now - lastHostTickAt) / 1000 || 0.12);
+      // L'hôte met à jour les bots à intervalle régulier (~140ms) avec patch atomique
+      if (room.hostId === state.playerId && room.roundState?.phase === 'hunting' && now - lastHostTickAt >= 140) {
+        const dtHost = Math.min(0.25, (now - lastHostTickAt) / 1000 || 0.14);
         lastHostTickAt = now;
 
         const elapsedHuntSec = (now - room.roundState.phaseStartAt) / 1000;
@@ -1702,11 +594,13 @@
           const nextZ = clampToMap(curZ + dirZ * botSpeed * dtHost);
           const resolved = resolveWorldCollisions(nextX, nextZ, 0.7);
 
-          players[p.id] = {
+          const updatedBot = {
             ...p,
-            pos: { x: resolved.x, y: 1.7, z: resolved.z },
-            rotY: Math.atan2(dirX, dirZ)
+            pos: { x: Number(resolved.x.toFixed(2)), y: 1.7, z: Number(resolved.z.toFixed(2)) },
+            rotY: Number(Math.atan2(dirX, dirZ).toFixed(3))
           };
+          players[p.id] = updatedBot;
+          atomicPatch[`players.${p.id}`] = updatedBot;
 
           if (p.role === 'wolf') {
             Object.values(players).forEach((v) => {
@@ -1714,7 +608,10 @@
                 const distCatch = Math.hypot(v.pos.x - resolved.x, v.pos.z - resolved.z);
                 if (distCatch < 2.35) {
                   players[v.id] = { ...v, alive: false };
+                  atomicPatch[`players.${v.id}.alive`] = false;
+
                   players[p.id].score = (players[p.id].score || 0) + pointsForWolf;
+                  atomicPatch[`players.${p.id}.score`] = players[p.id].score;
                   playSound('catch');
                 }
               }
@@ -1729,7 +626,7 @@
 
       if (!localModeOnly && db && currentUser) {
         try {
-          await updateDoc(getRoomDocRef(room.id), { players });
+          await updateDoc(getRoomDocRef(room.id), atomicPatch);
         } catch (e) {}
       }
     }
@@ -1739,9 +636,17 @@
       state.currentRoom = room;
       if (!room) return;
 
+      // Transfert automatique d'hôte si l'hôte précédent a quitté la salle
+      const activeIds = Object.keys(room.players || {});
+      if (activeIds.length > 0 && room.hostId && !room.players[room.hostId]) {
+        const nextHostId = activeIds.find((id) => !room.players[id]?.isBot) || activeIds[0];
+        if (nextHostId === state.playerId) {
+          patchRoom(room.id, { hostId: state.playerId });
+        }
+      }
+
       const me = room.players?.[state.playerId];
       if (me) {
-        // Ne pas écraser un score local plus récent pendant le même round
         if (room.roundState?.currentRound === state.lastRoundProcessed) {
           state.score = Math.max(state.score, me.score || 0);
         } else {
@@ -1762,7 +667,6 @@
         updateRemotePlayerMeshes(room.players || {});
         renderRoundSummary(room);
 
-        // Notification si l'hôte a changé ou si une action spéciale s'est produite
         if (prevRoom && prevRoom.hostId !== room.hostId && room.hostId === state.playerId) {
           showToast('Tu es maintenant l’hôte de la partie.', 'info');
         }
@@ -1920,7 +824,7 @@
     }
 
     // -----------------------------------------------------------------------
-    // 11. SCÈNE 3D THREE.JS (TEXTURES PROCÉDURALES, DÉCORS & PERSONNAGES)
+    // 11. SCÈNE 3D THREE.JS (MISE À JOUR 1.5 — GRAPHISMES SIMPLES & SOIGNÉS)
     // -----------------------------------------------------------------------
     const canvas = document.getElementById('game-canvas');
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -1929,58 +833,32 @@
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.06;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x60a5fa);
-    scene.fog = new THREE.FogExp2(0x93c5fd, 0.0075);
+    scene.background = new THREE.Color(0x7dd3fc);
+    scene.fog = new THREE.FogExp2(0xbae6fd, 0.0068);
 
     const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 240);
     camera.position.set(0, 1.7, 20);
 
-    // Générateur de textures procédurales légères (herbe, bois, pierre)
-    function createNoiseTexture(baseHex, accentHex, repeatX = 1, repeatY = 1) {
-      const texCanvas = document.createElement('canvas');
-      texCanvas.width = 128;
-      texCanvas.height = 128;
-      const ctx = texCanvas.getContext('2d');
-      ctx.fillStyle = baseHex;
-      ctx.fillRect(0, 0, 128, 128);
-
-      for (let i = 0; i < 420; i++) {
-        const x = (i * 37) % 128;
-        const y = (i * 73) % 128;
-        ctx.fillStyle = i % 3 === 0 ? accentHex : 'rgba(255,255,255,0.05)';
-        ctx.fillRect(x, y, 3, 3);
-      }
-
-      const texture = new THREE.CanvasTexture(texCanvas);
-      texture.wrapS = THREE.RepeatWrapping;
-      texture.wrapT = THREE.RepeatWrapping;
-      texture.repeat.set(repeatX, repeatY);
-      return texture;
-    }
-
-    const grassTex = createNoiseTexture('#4d7c0f', '#3f6212', 26, 26);
-    const woodTex = createNoiseTexture('#78350f', '#451a03', 2, 2);
-    const stoneTex = createNoiseTexture('#64748b', '#475569', 2, 2);
-
-    // Lumières enrichies (hémisphérique + soleil avec ombres + lueur chaude près de la maison)
-    const hemiLight = new THREE.HemisphereLight(0xbae6fd, 0x365314, 1.05);
+    // Éclairage naturel simple et net
+    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x3f6212, 1.15);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.45);
     dirLight.position.set(36, 58, 28);
     dirLight.castShadow = true;
-    dirLight.shadow.mapSize.width = 1024;
-    dirLight.shadow.mapSize.height = 1024;
+    dirLight.shadow.mapSize.width = 1536;
+    dirLight.shadow.mapSize.height = 1536;
     dirLight.shadow.camera.near = 5;
-    dirLight.shadow.camera.far = 170;
-    const d = 68;
-    dirLight.shadow.camera.left = -d;
-    dirLight.shadow.camera.right = d;
-    dirLight.shadow.camera.top = d;
-    dirLight.shadow.camera.bottom = -d;
+    dirLight.shadow.camera.far = 175;
+    dirLight.shadow.bias = -0.0005;
+    const shadowBound = 68;
+    dirLight.shadow.camera.left = -shadowBound;
+    dirLight.shadow.camera.right = shadowBound;
+    dirLight.shadow.camera.top = shadowBound;
+    dirLight.shadow.camera.bottom = -shadowBound;
     scene.add(dirLight);
 
     // Colliders circulaires / rectangulaires
@@ -1996,17 +874,22 @@
     }
 
     let waterMeshRef = null;
-    let skyDomeRef = null;
-    let ambientParticlesRef = null;
     const animatedProps = [];
 
-    // Générateur de textures détaillées (colombages, tuiles, eau, écorce, herbe)
-    function createRichTexture(drawFn, repeatX = 1, repeatY = 1) {
+    function createCleanTexture(baseHex, stripeHex, repeatX = 1, repeatY = 1) {
       const texCanvas = document.createElement('canvas');
-      texCanvas.width = 256;
-      texCanvas.height = 256;
+      texCanvas.width = 128;
+      texCanvas.height = 128;
       const ctx = texCanvas.getContext('2d');
-      drawFn(ctx, 256, 256);
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, 128, 128);
+
+      ctx.fillStyle = stripeHex;
+      for (let i = 0; i < 180; i++) {
+        const x = (i * 37) % 128;
+        const y = (i * 61) % 128;
+        ctx.fillRect(x, y, 4, 4);
+      }
 
       const texture = new THREE.CanvasTexture(texCanvas);
       texture.wrapS = THREE.RepeatWrapping;
@@ -2016,499 +899,238 @@
       return texture;
     }
 
-    const grassTex = createRichTexture((ctx, w, h) => {
-      const grad = ctx.createLinearGradient(0, 0, w, h);
-      grad.addColorStop(0, '#4d7c0f');
-      grad.addColorStop(0.5, '#3f6212');
-      grad.addColorStop(1, '#365314');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
-
-      for (let i = 0; i < 1400; i++) {
-        const x = (i * 53) % w;
-        const y = (i * 97) % h;
-        const shade = i % 4 === 0 ? 'rgba(163, 230, 53, 0.16)' : i % 2 === 0 ? 'rgba(20, 83, 45, 0.22)' : 'rgba(255,255,255,0.05)';
-        ctx.fillStyle = shade;
-        ctx.fillRect(x, y, 2, 6);
-      }
-    }, 32, 32);
-
-    const woodTex = createRichTexture((ctx, w, h) => {
-      ctx.fillStyle = '#78350f';
-      ctx.fillRect(0, 0, w, h);
-      for (let y = 0; y < h; y += 16) {
-        ctx.fillStyle = y % 32 === 0 ? 'rgba(28, 10, 0, 0.35)' : 'rgba(180, 83, 9, 0.14)';
-        ctx.fillRect(0, y, w, 2);
-      }
-      for (let i = 0; i < 650; i++) {
-        const x = (i * 41) % w;
-        const y = (i * 67) % h;
-        ctx.fillStyle = 'rgba(254, 243, 199, 0.05)';
-        ctx.fillRect(x, y, 14, 1);
-      }
-    }, 2, 2);
-
-    const stoneTex = createRichTexture((ctx, w, h) => {
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(0, 0, w, h);
-      const rows = 8;
-      const cols = 4;
-      const bw = w / cols;
-      const bh = h / rows;
-      for (let r = 0; r < rows; r++) {
-        const offset = (r % 2) * (bw * 0.5);
-        for (let c = -1; c <= cols; c++) {
-          const x = c * bw + offset;
-          const y = r * bh;
-          ctx.fillStyle = (r + c) % 2 === 0 ? '#78716c' : '#57534e';
-          ctx.fillRect(x + 2, y + 2, bw - 4, bh - 4);
-          ctx.strokeStyle = 'rgba(30, 41, 59, 0.55)';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(x + 1, y + 1, bw - 2, bh - 2);
-        }
-      }
-    }, 3, 2);
-
-    const plasterTex = createRichTexture((ctx, w, h) => {
-      ctx.fillStyle = '#fef3c7';
-      ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < 900; i++) {
-        const x = (i * 71) % w;
-        const y = (i * 43) % h;
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(217, 119, 6, 0.08)' : 'rgba(255, 255, 255, 0.25)';
-        ctx.fillRect(x, y, 3, 3);
-      }
-    }, 2, 2);
-
-    // Lumières enrichies (hémisphérique + soleil avec ombres douces + point lumineux à la lanterne de la maison)
-    const hemiLight = new THREE.HemisphereLight(0x7dd3fc, 0x365314, 1.15);
-    scene.add(hemiLight);
-
-    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.55);
-    dirLight.position.set(38, 62, 30);
-    dirLight.castShadow = true;
-    dirLight.shadow.mapSize.width = 2048;
-    dirLight.shadow.mapSize.height = 2048;
-    dirLight.shadow.camera.near = 5;
-    dirLight.shadow.camera.far = 180;
-    dirLight.shadow.bias = -0.0005;
-    const d = 72;
-    dirLight.shadow.camera.left = -d;
-    dirLight.shadow.camera.right = d;
-    dirLight.shadow.camera.top = d;
-    dirLight.shadow.camera.bottom = -d;
-    scene.add(dirLight);
-
-    const porchLight = new THREE.PointLight(0xffb703, 2.6, 18, 1.6);
-    porchLight.position.set(22, 3.3, -7.8);
-    scene.add(porchLight);
-
-    // Colliders circulaires / rectangulaires
-    const solidCircles = [];
-    const solidBoxes = [];
-
-    function addSolidCircle(x, z, r) {
-      solidCircles.push({ x, z, r });
-    }
-
-    function addSolidBox(minX, maxX, minZ, maxZ) {
-      solidBoxes.push({ minX, maxX, minZ, maxZ });
-    }
+    const grassTex = createCleanTexture('#4d7c0f', '#3f6212', 28, 28);
+    const woodTex = createCleanTexture('#854d0e', '#713f12', 2, 2);
+    const stoneTex = createCleanTexture('#64748b', '#475569', 3, 2);
 
     function buildWorld() {
-      // Dôme céleste dégradé + nuages volumétriques légers
-      const skyGeo = new THREE.SphereGeometry(175, 32, 24);
+      // Ciel dégradé léger
       const skyCanvas = document.createElement('canvas');
-      skyCanvas.width = 32;
-      skyCanvas.height = 256;
+      skyCanvas.width = 16;
+      skyCanvas.height = 128;
       const sctx = skyCanvas.getContext('2d');
-      const skyGrad = sctx.createLinearGradient(0, 0, 0, 256);
-      skyGrad.addColorStop(0.0, '#0284c7');
-      skyGrad.addColorStop(0.45, '#38bdf8');
-      skyGrad.addColorStop(0.75, '#bae6fd');
-      skyGrad.addColorStop(1.0, '#fef9c3');
-      sctx.fillStyle = skyGrad;
-      sctx.fillRect(0, 0, 32, 256);
+      const grad = sctx.createLinearGradient(0, 0, 0, 128);
+      grad.addColorStop(0.0, '#0284c7');
+      grad.addColorStop(0.55, '#38bdf8');
+      grad.addColorStop(1.0, '#e0f2fe');
+      sctx.fillStyle = grad;
+      sctx.fillRect(0, 0, 16, 128);
       const skyTex = new THREE.CanvasTexture(skyCanvas);
       skyTex.colorSpace = THREE.SRGBColorSpace;
 
-      skyDomeRef = new THREE.Mesh(
-        skyGeo,
+      const skyDome = new THREE.Mesh(
+        new THREE.SphereGeometry(175, 24, 16),
         new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
       );
-      scene.add(skyDomeRef);
+      scene.add(skyDome);
 
-      const cloudMat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        roughness: 0.95,
-        metalness: 0.0,
-        transparent: true,
-        opacity: 0.86
-      });
-      const cloudClusters = [
-        [-35, 34, -42], [18, 38, -55], [48, 32, -18], [-50, 36, 22], [12, 40, 46]
-      ];
-      cloudClusters.forEach(([cx, cy, cz], idx) => {
-        const cloud = new THREE.Group();
-        cloud.position.set(cx, cy, cz);
-        for (let p = 0; p < 4; p++) {
-          const puff = new THREE.Mesh(new THREE.SphereGeometry(3.4 - p * 0.45, 12, 10), cloudMat);
-          puff.position.set((p - 1.5) * 2.6, (p % 2) * 0.7, (p % 3 - 1) * 1.4);
-          puff.scale.set(1.3, 0.72, 1.0);
-          cloud.add(puff);
-        }
-        scene.add(cloud);
-        animatedProps.push({ obj: cloud, phase: idx * 1.3, amp: 0.004, kind: 'cloud' });
-      });
-
-      // Sol principal texturé + bordures de collines décoratives autour de la carte
-      const groundGeo = new THREE.PlaneGeometry(MAP_HALF_SIZE * 3.2, MAP_HALF_SIZE * 3.2);
-      const groundMat = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.92 });
-      const ground = new THREE.Mesh(groundGeo, groundMat);
+      // Sol principal & collines douces à l'horizon
+      const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(MAP_HALF_SIZE * 3.2, MAP_HALF_SIZE * 3.2),
+        new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.9 })
+      );
       ground.rotation.x = -Math.PI / 2;
       ground.receiveShadow = true;
       scene.add(ground);
 
-      const hillMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.95 });
-      for (let i = 0; i < 24; i++) {
-        const angle = (i / 24) * Math.PI * 2;
+      const hillMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.92, flatShading: true });
+      for (let i = 0; i < 20; i++) {
+        const angle = (i / 20) * Math.PI * 2;
         const dist = MAP_HALF_SIZE + 14 + (i % 3) * 4;
-        const hill = new THREE.Mesh(new THREE.ConeGeometry(16 + (i % 4) * 3, 10 + (i % 3) * 3, 10), hillMat);
-        hill.position.set(Math.cos(angle) * dist, 3.5, Math.sin(angle) * dist);
+        const hill = new THREE.Mesh(new THREE.ConeGeometry(16 + (i % 3) * 3, 9 + (i % 3) * 2.5, 8), hillMat);
+        hill.position.set(Math.cos(angle) * dist, 3.2, Math.sin(angle) * dist);
         scene.add(hill);
       }
 
-      // Chemins de terre avec bordures de galets
-      const pathMat = new THREE.MeshStandardMaterial({ color: 0xc2a378, roughness: 0.95 });
-      const pebbleMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.9 });
-
-      const pathMain = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.06, 38), pathMat);
+      // Chemins de terre propres reliant le centre, la maison et le lac
+      const pathMat = new THREE.MeshStandardMaterial({ color: 0xd6b88c, roughness: 0.92 });
+      const pathMain = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.06, 36), pathMat);
       pathMain.position.set(6, 0.03, 4);
       pathMain.receiveShadow = true;
       scene.add(pathMain);
 
-      const pathToLake = new THREE.Mesh(new THREE.BoxGeometry(24, 0.06, 3.2), pathMat);
-      pathToLake.position.set(-7, 0.03, -12);
+      const pathToLake = new THREE.Mesh(new THREE.BoxGeometry(22, 0.06, 3.0), pathMat);
+      pathToLake.position.set(-6, 0.03, -12);
       pathToLake.rotation.y = -0.18;
       pathToLake.receiveShadow = true;
       scene.add(pathToLake);
 
-      for (let k = -16; k <= 18; k += 4.2) {
-        const pebbleL = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), pebbleMat);
-        pebbleL.position.set(4.0, 0.12, k);
-        pebbleL.scale.set(1.2, 0.55, 1.0);
-        scene.add(pebbleL);
-
-        const pebbleR = pebbleL.clone();
-        pebbleR.position.set(8.0, 0.12, k + 1.5);
-        scene.add(pebbleR);
-      }
-
-      // Murets de pierre périphériques avec piliers et chaperons
+      // Murets périphériques propres
       const wallMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.85 });
-      const pillarMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.8 });
-
-      const borderNorth = new THREE.Mesh(new THREE.BoxGeometry(MAP_HALF_SIZE * 2 + 2, 4.2, 2), wallMat);
-      borderNorth.position.set(0, 2.1, -MAP_HALF_SIZE - 1);
+      const borderNorth = new THREE.Mesh(new THREE.BoxGeometry(MAP_HALF_SIZE * 2 + 2, 4, 2), wallMat);
+      borderNorth.position.set(0, 2, -MAP_HALF_SIZE - 1);
       borderNorth.castShadow = true;
       borderNorth.receiveShadow = true;
       scene.add(borderNorth);
 
       const borderSouth = borderNorth.clone();
-      borderSouth.position.set(0, 2.1, MAP_HALF_SIZE + 1);
+      borderSouth.position.set(0, 2, MAP_HALF_SIZE + 1);
       scene.add(borderSouth);
 
-      const borderWest = new THREE.Mesh(new THREE.BoxGeometry(2, 4.2, MAP_HALF_SIZE * 2 + 2), wallMat);
-      borderWest.position.set(-MAP_HALF_SIZE - 1, 2.1, 0);
+      const borderWest = new THREE.Mesh(new THREE.BoxGeometry(2, 4, MAP_HALF_SIZE * 2 + 2), wallMat);
+      borderWest.position.set(-MAP_HALF_SIZE - 1, 2, 0);
       borderWest.castShadow = true;
       borderWest.receiveShadow = true;
       scene.add(borderWest);
 
       const borderEast = borderWest.clone();
-      borderEast.position.set(MAP_HALF_SIZE + 1, 2.1, 0);
+      borderEast.position.set(MAP_HALF_SIZE + 1, 2, 0);
       scene.add(borderEast);
 
-      for (let pos = -MAP_HALF_SIZE; pos <= MAP_HALF_SIZE; pos += 14) {
-        const pN = new THREE.Mesh(new THREE.BoxGeometry(2.7, 5.1, 2.7), pillarMat);
-        pN.position.set(pos, 2.55, -MAP_HALF_SIZE - 1);
-        pN.castShadow = true;
-        scene.add(pN);
-
-        const capN = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.35, 3.0), wallMat);
-        capN.position.set(pos, 5.25, -MAP_HALF_SIZE - 1);
-        scene.add(capN);
-
-        const pS = pN.clone();
-        pS.position.set(pos, 2.55, MAP_HALF_SIZE + 1);
-        scene.add(pS);
-      }
-
-      // ---------------------------------------------------------------------
-      // 1) PETIT LAC, BERGES, ROSEAUX, NÉNUPHARS & PONT EN BOIS DÉTAILLÉ
-      // ---------------------------------------------------------------------
+      // 1) PETIT LAC & PONTON EN BOIS
       const lakeX = -22;
       const lakeZ = -18;
-      const lakeRadius = 12.8;
-
-      const lakeBed = new THREE.Mesh(
-        new THREE.CylinderGeometry(lakeRadius + 0.6, lakeRadius + 0.8, 0.22, 48),
-        new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.9 })
-      );
-      lakeBed.position.set(lakeX, 0.03, lakeZ);
-      scene.add(lakeBed);
+      const lakeRadius = 12.5;
 
       const shoreMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(lakeRadius + 2.1, lakeRadius + 2.7, 0.16, 48),
-        new THREE.MeshStandardMaterial({ color: 0xd6b88c, roughness: 0.95 })
+        new THREE.CylinderGeometry(lakeRadius + 2.0, lakeRadius + 2.5, 0.14, 40),
+        new THREE.MeshStandardMaterial({ color: 0xe7cfa8, roughness: 0.92 })
       );
-      shoreMesh.position.set(lakeX, 0.06, lakeZ);
+      shoreMesh.position.set(lakeX, 0.05, lakeZ);
       shoreMesh.receiveShadow = true;
       scene.add(shoreMesh);
 
       waterMeshRef = new THREE.Mesh(
-        new THREE.CylinderGeometry(lakeRadius, lakeRadius, 0.24, 48),
+        new THREE.CylinderGeometry(lakeRadius, lakeRadius, 0.22, 40),
         new THREE.MeshStandardMaterial({
-          color: 0x0284c7,
-          emissive: 0x0369a1,
-          emissiveIntensity: 0.14,
-          roughness: 0.12,
-          metalness: 0.45,
+          color: 0x0ea5e9,
+          roughness: 0.18,
+          metalness: 0.25,
           transparent: true,
-          opacity: 0.86
+          opacity: 0.88
         })
       );
-      waterMeshRef.position.set(lakeX, 0.16, lakeZ);
+      waterMeshRef.position.set(lakeX, 0.15, lakeZ);
       waterMeshRef.receiveShadow = true;
       scene.add(waterMeshRef);
       addSolidCircle(lakeX, lakeZ, lakeRadius - 0.6);
 
-      // Roseaux et nénuphars autour du lac
-      const reedMat = new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.8 });
-      const lilyMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.6 });
-      const lotusMat = new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.4 });
-
-      for (let r = 0; r < 22; r++) {
-        const ang = (r / 22) * Math.PI * 2;
-        const rad = lakeRadius + 0.4 + (r % 3) * 0.55;
-        const rx = lakeX + Math.cos(ang) * rad;
-        const rz = lakeZ + Math.sin(ang) * rad;
-        const reed = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.55, 5), reedMat);
-        reed.position.set(rx, 0.8, rz);
-        reed.rotation.z = Math.sin(r) * 0.12;
-        reed.castShadow = true;
-        scene.add(reed);
-        animatedProps.push({ obj: reed, phase: r * 0.5, amp: 0.04, kind: 'reed' });
-      }
-
-      const lilySpots = [[-4.5, -3.5], [-6.2, 2.4], [2.2, -5.8], [-2.0, 5.2]];
-      lilySpots.forEach(([lx, lz], idx) => {
-        const lily = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.05, 16), lilyMat);
-        lily.position.set(lakeX + lx, 0.29, lakeZ + lz);
+      // Nénuphars simples
+      const lilyMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.65 });
+      [[-4.2, -3.2], [-6.0, 2.5], [2.4, -5.2], [-1.8, 5.0]].forEach(([lx, lz]) => {
+        const lily = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.05, 14), lilyMat);
+        lily.position.set(lakeX + lx, 0.28, lakeZ + lz);
         scene.add(lily);
-        if (idx % 2 === 0) {
-          const flower = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), lotusMat);
-          flower.position.set(lakeX + lx, 0.42, lakeZ + lz);
-          scene.add(flower);
-        }
       });
 
-      // Ponton en bois avec planches individuelles, poteaux et rambardes
-      const dockMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.78 });
+      // Ponton en bois avec rambardes
+      const dockMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.8 });
       const dockGroup = new THREE.Group();
-      dockGroup.position.set(lakeX + lakeRadius - 2.0, 0.36, lakeZ + 4.2);
+      dockGroup.position.set(lakeX + lakeRadius - 2.0, 0.35, lakeZ + 4.0);
       dockGroup.rotation.y = -0.35;
 
-      for (let p = -4.2; p <= 4.2; p += 0.95) {
-        const plank = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.18, 0.76), dockMat);
-        plank.position.set(0, 0.04, p);
-        plank.castShadow = true;
-        plank.receiveShadow = true;
-        dockGroup.add(plank);
-      }
+      const dockDeck = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.22, 8.8), dockMat);
+      dockDeck.castShadow = true;
+      dockDeck.receiveShadow = true;
+      dockGroup.add(dockDeck);
 
-      [-1.58, 1.58].forEach((rx) => {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 9.2), dockMat);
-        rail.position.set(rx, 0.98, 0);
+      [-1.55, 1.55].forEach((rx) => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 8.8), dockMat);
+        rail.position.set(rx, 0.92, 0);
         rail.castShadow = true;
         dockGroup.add(rail);
 
-        [-4.2, -1.4, 1.4, 4.2].forEach((rz) => {
-          const post = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.12, 0.2), dockMat);
-          post.position.set(rx, 0.56, rz);
+        [-4.0, 0, 4.0].forEach((rz) => {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.05, 0.2), dockMat);
+          post.position.set(rx, 0.5, rz);
           post.castShadow = true;
           dockGroup.add(post);
-
-          const knob = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), dockMat);
-          knob.position.set(rx, 1.16, rz);
-          dockGroup.add(knob);
         });
       });
       scene.add(dockGroup);
 
-      // ---------------------------------------------------------------------
-      // 2) MAISON DE VILLAGE À COLOMBAGES (PORCHE, MARCHES, VOLETS, LANTERNE)
-      // ---------------------------------------------------------------------
+      // 2) PETITE MAISON VISITABLE (STYLE ÉPURÉ)
       const houseX = 22;
       const houseZ = -14;
-      const houseW = 12.2;
-      const houseD = 11.2;
-      const wallH = 4.4;
+      const houseW = 12;
+      const houseD = 11;
+      const wallH = 4.2;
 
-      const houseWallMat = new THREE.MeshStandardMaterial({ map: plasterTex, roughness: 0.78 });
-      const timberMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.82 });
-      const roofMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.68, metalness: 0.08 });
-      const shutterMat = new THREE.MeshStandardMaterial({ color: 0x1e40af, roughness: 0.72 });
+      const houseWallMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.8 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.7, flatShading: true });
       const windowMat = new THREE.MeshStandardMaterial({
         color: 0xfef08a,
         emissive: 0xf59e0b,
-        emissiveIntensity: 0.55,
-        roughness: 0.2
+        emissiveIntensity: 0.45
       });
 
-      // Socle en pierre + parquet intérieur
-      const plinthMesh = new THREE.Mesh(new THREE.BoxGeometry(houseW + 0.6, 0.35, houseD + 0.6), wallMat);
-      plinthMesh.position.set(houseX, 0.17, houseZ);
-      plinthMesh.receiveShadow = true;
-      plinthMesh.castShadow = true;
-      scene.add(plinthMesh);
-
-      const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(houseW, 0.14, houseD), timberMat);
-      floorMesh.position.set(houseX, 0.36, houseZ);
+      const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(houseW, 0.2, houseD), dockMat);
+      floorMesh.position.set(houseX, 0.1, houseZ);
       floorMesh.receiveShadow = true;
       scene.add(floorMesh);
 
-      // Marches d'entrée devant la porte
-      const step1 = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.22, 1.1), wallMat);
-      step1.position.set(houseX, 0.11, houseZ + houseD / 2 + 0.85);
-      step1.receiveShadow = true;
-      scene.add(step1);
-
-      // Mur arrière
-      const backWall = new THREE.Mesh(new THREE.BoxGeometry(houseW, wallH, 0.45), houseWallMat);
-      backWall.position.set(houseX, wallH / 2 + 0.2, houseZ - houseD / 2);
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(houseW, wallH, 0.4), houseWallMat);
+      backWall.position.set(houseX, wallH / 2, houseZ - houseD / 2);
       backWall.castShadow = true;
       backWall.receiveShadow = true;
       scene.add(backWall);
-      addSolidBox(houseX - houseW / 2, houseX + houseW / 2, houseZ - houseD / 2 - 0.35, houseZ - houseD / 2 + 0.35);
+      addSolidBox(houseX - houseW / 2, houseX + houseW / 2, houseZ - houseD / 2 - 0.3, houseZ - houseD / 2 + 0.3);
 
-      // Murs latéraux + poutres verticales de colombage
-      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.45, wallH, houseD), houseWallMat);
-      leftWall.position.set(houseX - houseW / 2, wallH / 2 + 0.2, houseZ);
+      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, wallH, houseD), houseWallMat);
+      leftWall.position.set(houseX - houseW / 2, wallH / 2, houseZ);
       leftWall.castShadow = true;
       leftWall.receiveShadow = true;
       scene.add(leftWall);
-      addSolidBox(houseX - houseW / 2 - 0.35, houseX - houseW / 2 + 0.35, houseZ - houseD / 2, houseZ + houseD / 2);
+      addSolidBox(houseX - houseW / 2 - 0.3, houseX - houseW / 2 + 0.3, houseZ - houseD / 2, houseZ + houseD / 2);
 
       const rightWall = leftWall.clone();
-      rightWall.position.set(houseX + houseW / 2, wallH / 2 + 0.2, houseZ);
+      rightWall.position.set(houseX + houseW / 2, wallH / 2, houseZ);
       scene.add(rightWall);
-      addSolidBox(houseX + houseW / 2 - 0.35, houseX + houseW / 2 + 0.35, houseZ - houseD / 2, houseZ + houseD / 2);
+      addSolidBox(houseX + houseW / 2 - 0.3, houseX + houseW / 2 + 0.3, houseZ - houseD / 2, houseZ + houseD / 2);
 
-      // Poutres de colombage sur les côtés
-      [-4.2, 0, 4.2].forEach((bz) => {
-        const beamL = new THREE.Mesh(new THREE.BoxGeometry(0.54, wallH, 0.28), timberMat);
-        beamL.position.set(houseX - houseW / 2, wallH / 2 + 0.2, houseZ + bz);
-        beamL.castShadow = true;
-        scene.add(beamL);
-
-        const beamR = beamL.clone();
-        beamR.position.set(houseX + houseW / 2, wallH / 2 + 0.2, houseZ + bz);
-        scene.add(beamR);
-      });
-
-      // Mur avant avec ouverture de porte
       const frontHalfW = (houseW - 3.0) / 2;
-      const frontLeft = new THREE.Mesh(new THREE.BoxGeometry(frontHalfW, wallH, 0.45), houseWallMat);
-      frontLeft.position.set(houseX - houseW / 2 + frontHalfW / 2, wallH / 2 + 0.2, houseZ + houseD / 2);
+      const frontLeft = new THREE.Mesh(new THREE.BoxGeometry(frontHalfW, wallH, 0.4), houseWallMat);
+      frontLeft.position.set(houseX - houseW / 2 + frontHalfW / 2, wallH / 2, houseZ + houseD / 2);
       frontLeft.castShadow = true;
-      frontLeft.receiveShadow = true;
       scene.add(frontLeft);
-      addSolidBox(houseX - houseW / 2, houseX - houseW / 2 + frontHalfW, houseZ + houseD / 2 - 0.35, houseZ + houseD / 2 + 0.35);
+      addSolidBox(houseX - houseW / 2, houseX - houseW / 2 + frontHalfW, houseZ + houseD / 2 - 0.3, houseZ + houseD / 2 + 0.3);
 
-      const frontRight = new THREE.Mesh(new THREE.BoxGeometry(frontHalfW, wallH, 0.45), houseWallMat);
-      frontRight.position.set(houseX + houseW / 2 - frontHalfW / 2, wallH / 2 + 0.2, houseZ + houseD / 2);
+      const frontRight = new THREE.Mesh(new THREE.BoxGeometry(frontHalfW, wallH, 0.4), houseWallMat);
+      frontRight.position.set(houseX + houseW / 2 - frontHalfW / 2, wallH / 2, houseZ + houseD / 2);
       frontRight.castShadow = true;
-      frontRight.receiveShadow = true;
       scene.add(frontRight);
-      addSolidBox(houseX + houseW / 2 - frontHalfW, houseX + houseW / 2, houseZ + houseD / 2 - 0.35, houseZ + houseD / 2 + 0.35);
+      addSolidBox(houseX + houseW / 2 - frontHalfW, houseX + houseW / 2, houseZ + houseD / 2 - 0.3, houseZ + houseD / 2 + 0.3);
 
-      const doorHeader = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.35, 0.45), houseWallMat);
-      doorHeader.position.set(houseX, wallH - 0.47, houseZ + houseD / 2);
+      const doorHeader = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.3, 0.4), houseWallMat);
+      doorHeader.position.set(houseX, wallH - 0.65, houseZ + houseD / 2);
       scene.add(doorHeader);
 
-      const doorArch = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.26, 0.56), timberMat);
-      doorArch.position.set(houseX, wallH - 1.15, houseZ + houseD / 2);
-      scene.add(doorArch);
-
-      // Fenêtres vitrées + volets bleus
-      [-4.1, 4.1].forEach((wx) => {
-        const win = new THREE.Mesh(new THREE.BoxGeometry(1.36, 1.26, 0.14), windowMat);
-        win.position.set(houseX + wx, 2.35, houseZ + houseD / 2 + 0.23);
+      [-3.8, 3.8].forEach((wx) => {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.2, 0.14), windowMat);
+        win.position.set(houseX + wx, 2.2, houseZ + houseD / 2 + 0.2);
         scene.add(win);
-
-        const shutterL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.32, 0.12), shutterMat);
-        shutterL.position.set(houseX + wx - 0.92, 2.35, houseZ + houseD / 2 + 0.24);
-        shutterL.castShadow = true;
-        scene.add(shutterL);
-
-        const shutterR = shutterL.clone();
-        shutterR.position.set(houseX + wx + 0.92, 2.35, houseZ + houseD / 2 + 0.24);
-        scene.add(shutterR);
       });
 
-      // Lanterne suspendue au-dessus de l'entrée
-      const lanternBracket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.85), timberMat);
-      lanternBracket.position.set(houseX + 1.85, 3.45, houseZ + houseD / 2 + 0.6);
-      scene.add(lanternBracket);
-
-      const lanternBulb = new THREE.Mesh(
-        new THREE.SphereGeometry(0.24, 10, 10),
-        new THREE.MeshBasicMaterial({ color: 0xfef08a })
-      );
-      lanternBulb.position.set(houseX + 1.85, 3.18, houseZ + houseD / 2 + 0.92);
-      scene.add(lanternBulb);
-
-      // Toit à 4 pans avec rebord en bois + cheminée en brique
-      const roofMesh = new THREE.Mesh(new THREE.ConeGeometry(9.8, 4.1, 4), roofMat);
-      roofMesh.position.set(houseX, wallH + 2.2, houseZ);
+      const roofMesh = new THREE.Mesh(new THREE.ConeGeometry(9.4, 3.8, 4), roofMat);
+      roofMesh.position.set(houseX, wallH + 1.85, houseZ);
       roofMesh.rotation.y = Math.PI / 4;
       roofMesh.castShadow = true;
       scene.add(roofMesh);
 
-      const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.4, 1.5), wallMat);
-      chimney.position.set(houseX + 3.2, wallH + 2.8, houseZ - 1.6);
+      const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.3, 3.0, 1.3), wallMat);
+      chimney.position.set(houseX + 3.0, wallH + 2.5, houseZ - 1.5);
       chimney.castShadow = true;
       scene.add(chimney);
 
-      const chimneyRim = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.28, 1.8), pillarMat);
-      chimneyRim.position.set(houseX + 3.2, wallH + 4.55, houseZ - 1.6);
-      scene.add(chimneyRim);
-
-      // Mobilier intérieur (table avec chaises, bibliothèque/armoire, caisses)
-      const tableMesh = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.05, 1.6), timberMat);
-      tableMesh.position.set(houseX - 2.6, 0.9, houseZ - 2.0);
+      // Mobilier intérieur simple
+      const tableMesh = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.0, 1.5), dockMat);
+      tableMesh.position.set(houseX - 2.6, 0.6, houseZ - 2.0);
       tableMesh.castShadow = true;
-      tableMesh.receiveShadow = true;
       scene.add(tableMesh);
-      addSolidBox(houseX - 4.1, houseX - 1.1, houseZ - 2.8, houseZ - 1.2);
+      addSolidBox(houseX - 4.0, houseX - 1.2, houseZ - 2.75, houseZ - 1.25);
 
-      const crateMesh = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.8, 1.9), roofMat);
-      crateMesh.position.set(houseX + 2.8, 1.25, houseZ - 2.3);
+      const crateMesh = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.7, 1.8), roofMat);
+      crateMesh.position.set(houseX + 2.8, 0.95, houseZ - 2.3);
       crateMesh.castShadow = true;
-      crateMesh.receiveShadow = true;
       scene.add(crateMesh);
-      addSolidBox(houseX + 1.85, houseX + 3.75, houseZ - 3.25, houseZ - 1.35);
+      addSolidBox(houseX + 1.9, houseX + 3.7, houseZ - 3.2, houseZ - 1.4);
 
-      // ---------------------------------------------------------------------
-      // 3) FORÊT VARIÉE, ROCHERS, BUISSONS, FLEURS & PARTICULES DE POLLEN
-      // ---------------------------------------------------------------------
+      // 3) ARBRES LOW-POLY, ROCHERS & BUISSONS
       const trunkMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.9 });
-      const foliageMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 });
-      const foliageDarkMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.84 });
-      const foliageLimeMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.75 });
-      const rockMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.92 });
-      const bushMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.78 });
-      const bushDarkMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.82 });
+      const foliageMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.78, flatShading: true });
+      const foliageDarkMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.82, flatShading: true });
+      const rockMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.9, flatShading: true });
+      const bushMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.8, flatShading: true });
 
       const treeSpots = [
         [-40, -35], [-10, -42], [12, -38], [42, -32],
@@ -2520,151 +1142,93 @@
       treeSpots.forEach(([tx, tz], idx) => {
         const treeGroup = new THREE.Group();
         treeGroup.position.set(tx, 0, tz);
-        const scaleVar = 0.88 + (idx % 4) * 0.12;
+        const scaleVar = 0.9 + (idx % 3) * 0.14;
         treeGroup.scale.setScalar(scaleVar);
 
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.72, 3.4, 10), trunkMat);
-        trunk.position.y = 1.7;
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.68, 3.2, 8), trunkMat);
+        trunk.position.y = 1.6;
         trunk.castShadow = true;
-        trunk.receiveShadow = true;
         treeGroup.add(trunk);
 
-        if (idx % 3 === 0) {
-          // Arbre feuillu arrondi à plusieurs houppiers
-          const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.7, 1), foliageMat);
-          c1.position.set(0, 4.6, 0);
+        if (idx % 2 === 0) {
+          const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(2.6, 1), foliageMat);
+          crown.position.y = 4.6;
+          crown.castShadow = true;
+          treeGroup.add(crown);
+        } else {
+          const c1 = new THREE.Mesh(new THREE.ConeGeometry(2.9, 4.0, 8), foliageDarkMat);
+          c1.position.y = 4.4;
           c1.castShadow = true;
           treeGroup.add(c1);
 
-          const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.0, 1), foliageLimeMat);
-          c2.position.set(1.2, 5.3, 0.8);
+          const c2 = new THREE.Mesh(new THREE.ConeGeometry(2.1, 3.2, 8), foliageMat);
+          c2.position.y = 6.4;
           c2.castShadow = true;
           treeGroup.add(c2);
-
-          const c3 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.85, 1), foliageDarkMat);
-          c3.position.set(-1.1, 5.1, -0.7);
-          c3.castShadow = true;
-          treeGroup.add(c3);
-        } else {
-          // Sapin à 3 étages de cônes
-          const crown1 = new THREE.Mesh(new THREE.ConeGeometry(3.0, 4.2, 10), foliageDarkMat);
-          crown1.position.y = 4.5;
-          crown1.castShadow = true;
-          treeGroup.add(crown1);
-
-          const crown2 = new THREE.Mesh(new THREE.ConeGeometry(2.35, 3.5, 10), foliageMat);
-          crown2.position.y = 6.5;
-          crown2.castShadow = true;
-          treeGroup.add(crown2);
-
-          const crown3 = new THREE.Mesh(new THREE.ConeGeometry(1.65, 2.7, 10), foliageLimeMat);
-          crown3.position.y = 8.2;
-          crown3.castShadow = true;
-          treeGroup.add(crown3);
         }
 
         scene.add(treeGroup);
-        animatedProps.push({ obj: treeGroup, phase: idx * 0.7, amp: 0.015, kind: 'tree' });
-        addSolidCircle(tx, tz, 0.9 * scaleVar);
+        animatedProps.push({ obj: treeGroup, phase: idx * 0.8, amp: 0.012 });
+        addSolidCircle(tx, tz, 0.85 * scaleVar);
       });
 
       const rockSpots = [
         [-6, -6], [8, 6], [-28, 16], [28, 20], [-8, 16], [14, -26], [-36, -4], [34, -26]
       ];
-
       rockSpots.forEach(([rx, rz], idx) => {
-        const rockGroup = new THREE.Group();
-        rockGroup.position.set(rx, 0, rz);
-        rockGroup.rotation.y = idx * 0.9;
-
-        const mainRock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.65, 1), rockMat);
-        mainRock.position.y = 1.0;
-        mainRock.scale.set(1.25, 0.85, 1.05);
-        mainRock.castShadow = true;
-        mainRock.receiveShadow = true;
-        rockGroup.add(mainRock);
-
-        const subRock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85, 1), rockMat);
-        subRock.position.set(1.25, 0.52, 0.65);
-        subRock.castShadow = true;
-        rockGroup.add(subRock);
-
-        scene.add(rockGroup);
-        addSolidCircle(rx, rz, 1.6);
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.65, 0), rockMat);
+        rock.position.set(rx, 1.0, rz);
+        rock.rotation.set(idx * 0.4, idx * 0.9, 0);
+        rock.scale.set(1.2, 0.85, 1.05);
+        rock.castShadow = true;
+        rock.receiveShadow = true;
+        scene.add(rock);
+        addSolidCircle(rx, rz, 1.55);
       });
 
       const bushSpots = [
         [-12, -8], [10, -4], [-4, 10], [6, 18], [-22, 4], [12, 8], [-15, -24], [24, 6]
       ];
       bushSpots.forEach(([bx, bz], idx) => {
-        const bushGroup = new THREE.Group();
-        bushGroup.position.set(bx, 0, bz);
-
-        const b1 = new THREE.Mesh(new THREE.SphereGeometry(1.45, 12, 10), idx % 2 === 0 ? bushMat : bushDarkMat);
-        b1.position.y = 0.85;
-        b1.scale.set(1.25, 0.78, 1.25);
-        b1.castShadow = true;
-        bushGroup.add(b1);
-
-        const b2 = new THREE.Mesh(new THREE.SphereGeometry(1.0, 10, 8), bushMat);
-        b2.position.set(0.95, 0.68, 0.55);
-        b2.castShadow = true;
-        bushGroup.add(b2);
-
-        scene.add(bushGroup);
-        animatedProps.push({ obj: bushGroup, phase: idx * 1.1, amp: 0.02, kind: 'bush' });
+        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(1.35, 1), bushMat);
+        bush.position.set(bx, 0.85, bz);
+        bush.scale.set(1.25, 0.78, 1.25);
+        bush.castShadow = true;
+        scene.add(bush);
+        animatedProps.push({ obj: bush, phase: idx * 1.1, amp: 0.018 });
       });
-
-      // Fleurs avec tiges et corolles dans la prairie
-      const flowerColors = [0xfacc15, 0xf43f5e, 0xe879f9, 0xffffff];
-      const stemMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 });
-      for (let i = 0; i < 64; i++) {
-        const fx = ((i * 29) % 92) - 46;
-        const fz = ((i * 53) % 92) - 46;
-        if (Math.hypot(fx - lakeX, fz - lakeZ) < lakeRadius + 2.6) continue;
-        if (Math.abs(fx - houseX) < 8.5 && Math.abs(fz - houseZ) < 7.5) continue;
-
-        const fGroup = new THREE.Group();
-        fGroup.position.set(fx, 0, fz);
-
-        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.42, 5), stemMat);
-        stem.position.y = 0.21;
-        fGroup.add(stem);
-
-        const petal = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(0.18, 0),
-          new THREE.MeshStandardMaterial({ color: flowerColors[i % flowerColors.length], roughness: 0.5 })
-        );
-        petal.position.y = 0.44;
-        fGroup.add(petal);
-
-        scene.add(fGroup);
-      }
-
-      // Particules flottantes légères (lucioles / pollen) pour l'ambiance 3D
-      const particleCount = 160;
-      const pPositions = new Float32Array(particleCount * 3);
-      for (let i = 0; i < particleCount; i++) {
-        pPositions[i * 3] = (Math.random() - 0.5) * MAP_HALF_SIZE * 1.8;
-        pPositions[i * 3 + 1] = 0.8 + Math.random() * 7.5;
-        pPositions[i * 3 + 2] = (Math.random() - 0.5) * MAP_HALF_SIZE * 1.8;
-      }
-      const pGeo = new THREE.BufferGeometry();
-      pGeo.setAttribute('position', new THREE.BufferAttribute(pPositions, 3));
-      const pMat = new THREE.PointsMaterial({
-        color: 0xfef08a,
-        size: 0.26,
-        transparent: true,
-        opacity: 0.72
-      });
-      ambientParticlesRef = new THREE.Points(pGeo, pMat);
-      scene.add(ambientParticlesRef);
     }
 
     buildWorld();
 
-    // Avatars 3D articulés des autres joueurs (bras, jambes, tête, oreilles/queue du Loup, chapeau Villageois)
+    // Avatars 3D simples, lisibles et animés avec étiquette de pseudo au-dessus de la tête
     const remoteMeshes = new Map();
+
+    function createNameplateSprite(pseudo, isWolf) {
+      const tagCanvas = document.createElement('canvas');
+      tagCanvas.width = 256;
+      tagCanvas.height = 64;
+      const ctx = tagCanvas.getContext('2d');
+
+      ctx.fillStyle = isWolf ? 'rgba(153, 27, 27, 0.85)' : 'rgba(15, 23, 42, 0.82)';
+      ctx.beginPath();
+      ctx.roundRect(16, 10, 224, 44, 22);
+      ctx.fill();
+
+      ctx.font = 'bold 24px Inter, sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(pseudo || 'Joueur').slice(0, 14), 128, 33);
+
+      const tex = new THREE.CanvasTexture(tagCanvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const spriteMat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+      const sprite = new THREE.Sprite(spriteMat);
+      sprite.scale.set(2.1, 0.52, 1);
+      sprite.position.y = 2.65;
+      return sprite;
+    }
 
     function createPlayerAvatar(playerData) {
       const group = new THREE.Group();
@@ -2672,100 +1236,70 @@
 
       const bodyMat = new THREE.MeshStandardMaterial({
         color: isWolf ? 0x334155 : 0x2563eb,
-        roughness: 0.5,
-        metalness: 0.08,
-        transparent: true,
-        opacity: 1
+        roughness: 0.55
       });
       const accentMat = new THREE.MeshStandardMaterial({
         color: isWolf ? 0xef4444 : 0x10b981,
-        roughness: 0.45,
-        transparent: true,
-        opacity: 1
+        roughness: 0.5
       });
       const headMat = new THREE.MeshStandardMaterial({
         color: isWolf ? 0x1e293b : 0xfcd34d,
-        roughness: 0.48,
-        transparent: true,
-        opacity: 1
-      });
-      const limbMat = new THREE.MeshStandardMaterial({
-        color: isWolf ? 0x0f172a : 0x1d4ed8,
-        roughness: 0.6,
-        transparent: true,
-        opacity: 1
+        roughness: 0.5
       });
 
-      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 0.85, 8, 12), bodyMat);
-      body.position.y = 1.15;
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 0.82, 6, 10), bodyMat);
+      body.position.y = 1.12;
       body.castShadow = true;
       group.add(body);
 
-      const headGroup = new THREE.Group();
-      headGroup.position.y = 1.98;
-
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 14), headMat);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 12), headMat);
+      head.position.y = 1.96;
       head.castShadow = true;
-      headGroup.add(head);
+      group.add(head);
 
-      // Yeux expressifs
       const eyeMat = new THREE.MeshBasicMaterial({ color: isWolf ? 0xfacc15 : 0x0f172a });
       const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), eyeMat);
-      eyeL.position.set(-0.13, 0.05, 0.32);
-      headGroup.add(eyeL);
+      eyeL.position.set(-0.13, 2.0, 0.32);
+      group.add(eyeL);
 
       const eyeR = eyeL.clone();
-      eyeR.position.set(0.13, 0.05, 0.32);
-      headGroup.add(eyeR);
+      eyeR.position.set(0.13, 2.0, 0.32);
+      group.add(eyeR);
 
       if (isWolf) {
-        const earL = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.38, 8), accentMat);
-        earL.position.set(-0.21, 0.4, 0);
-        earL.rotation.z = 0.22;
-        earL.castShadow = true;
-        headGroup.add(earL);
+        const earL = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.36, 6), accentMat);
+        earL.position.set(-0.2, 2.34, 0);
+        earL.rotation.z = 0.2;
+        group.add(earL);
 
         const earR = earL.clone();
-        earR.position.set(0.21, 0.4, 0);
-        earR.rotation.z = -0.22;
-        headGroup.add(earR);
+        earR.position.set(0.2, 2.34, 0);
+        earR.rotation.z = -0.2;
+        group.add(earR);
 
-        const snout = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.18, 0.36), accentMat);
-        snout.position.set(0, -0.05, 0.34);
-        snout.castShadow = true;
-        headGroup.add(snout);
-
-        const tail = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.72, 10), bodyMat);
-        tail.position.set(0, 0.92, -0.58);
-        tail.rotation.x = -0.75;
-        tail.castShadow = true;
-        group.add(tail);
-        group.userData.tail = tail;
+        const snout = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.34), accentMat);
+        snout.position.set(0, 1.9, 0.34);
+        group.add(snout);
       } else {
-        const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.06, 16), accentMat);
-        hatBrim.position.y = 0.28;
-        hatBrim.castShadow = true;
-        headGroup.add(hatBrim);
+        const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.06, 14), accentMat);
+        hatBrim.position.y = 2.24;
+        group.add(hatBrim);
 
-        const hatTop = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.33, 0.25, 16), accentMat);
-        hatTop.position.y = 0.42;
-        hatTop.castShadow = true;
-        headGroup.add(hatTop);
+        const hatTop = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.24, 14), accentMat);
+        hatTop.position.y = 2.38;
+        group.add(hatTop);
       }
 
-      group.add(headGroup);
-
-      // Bras et jambes articulés pour la marche
-      const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.48, 4, 8), limbMat);
-      armL.position.set(-0.54, 1.15, 0);
+      const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.46, 4, 6), bodyMat);
+      armL.position.set(-0.52, 1.12, 0);
       armL.castShadow = true;
       group.add(armL);
 
       const armR = armL.clone();
-      armR.position.set(0.54, 1.15, 0);
+      armR.position.set(0.52, 1.12, 0);
       group.add(armR);
 
-      const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.52, 4, 8), limbMat);
+      const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.5, 4, 6), bodyMat);
       legL.position.set(-0.2, 0.38, 0);
       legL.castShadow = true;
       group.add(legL);
@@ -2774,14 +1308,21 @@
       legR.position.set(0.2, 0.38, 0);
       group.add(legR);
 
+      const nameSprite = createNameplateSprite(playerData.pseudo, isWolf);
+      group.add(nameSprite);
+
+      group.userData.role = playerData.role;
       group.userData.armL = armL;
       group.userData.armR = armR;
       group.userData.legL = legL;
       group.userData.legR = legR;
-      group.userData.lastX = playerData.pos?.x || 0;
-      group.userData.lastZ = playerData.pos?.z || 0;
+      group.userData.targetX = playerData.pos?.x || 0;
+      group.userData.targetY = playerData.pos?.y || 1.7;
+      group.userData.targetZ = playerData.pos?.z || 0;
+      group.userData.targetRotY = playerData.rotY || 0;
       group.userData.walkPhase = 0;
 
+      group.position.set(group.userData.targetX, group.userData.targetY - 1.7, group.userData.targetZ);
       return group;
     }
 
@@ -2793,41 +1334,23 @@
         activeIds.add(p.id);
 
         let mesh = remoteMeshes.get(p.id);
+        if (mesh && mesh.userData.role !== p.role) {
+          scene.remove(mesh);
+          remoteMeshes.delete(p.id);
+          mesh = null;
+        }
+
         if (!mesh) {
           mesh = createPlayerAvatar(p);
           scene.add(mesh);
           remoteMeshes.set(p.id, mesh);
         }
 
-        const prevX = mesh.userData.lastX ?? p.pos.x;
-        const prevZ = mesh.userData.lastZ ?? p.pos.z;
-        const movedDist = Math.hypot(p.pos.x - prevX, p.pos.z - prevZ);
-        mesh.userData.lastX = p.pos.x;
-        mesh.userData.lastZ = p.pos.z;
+        mesh.userData.targetX = p.pos.x;
+        mesh.userData.targetY = p.pos.y || 1.7;
+        mesh.userData.targetZ = p.pos.z;
+        mesh.userData.targetRotY = p.rotY || 0;
 
-        if (movedDist > 0.015) {
-          mesh.userData.walkPhase += Math.min(0.45, movedDist * 1.6);
-        } else {
-          mesh.userData.walkPhase *= 0.85;
-        }
-
-        const swing = Math.sin(mesh.userData.walkPhase) * 0.55;
-        if (mesh.userData.armL && mesh.userData.armR) {
-          mesh.userData.armL.rotation.x = swing;
-          mesh.userData.armR.rotation.x = -swing;
-        }
-        if (mesh.userData.legL && mesh.userData.legR) {
-          mesh.userData.legL.rotation.x = -swing * 0.85;
-          mesh.userData.legR.rotation.x = swing * 0.85;
-        }
-        if (mesh.userData.tail) {
-          mesh.userData.tail.rotation.z = Math.sin(performance.now() * 0.008) * 0.25;
-        }
-
-        mesh.position.set(p.pos.x, (p.pos.y || 1.7) - 1.7 + Math.abs(swing) * 0.06, p.pos.z);
-        mesh.rotation.y = p.rotY || 0;
-
-        // Masquer les villageois invisibles pour le Loup
         const hideFromMe = state.role === 'wolf' && p.role === 'villager' && p.invisible;
         mesh.visible = p.alive !== false && !hideFromMe;
       });
@@ -2836,6 +1359,38 @@
         if (!activeIds.has(id)) {
           scene.remove(mesh);
           remoteMeshes.delete(id);
+        }
+      });
+    }
+
+    function interpolateRemoteAvatars(dt) {
+      const lerpAlpha = Math.min(1, dt * 14);
+      remoteMeshes.forEach((mesh) => {
+        if (!mesh.visible) return;
+        const tx = mesh.userData.targetX ?? mesh.position.x;
+        const tz = mesh.userData.targetZ ?? mesh.position.z;
+        const dx = tx - mesh.position.x;
+        const dz = tz - mesh.position.z;
+        const stepDist = Math.hypot(dx, dz);
+
+        mesh.position.x += dx * lerpAlpha;
+        mesh.position.z += dz * lerpAlpha;
+        mesh.rotation.y += normalizeAngle((mesh.userData.targetRotY || 0) - mesh.rotation.y) * lerpAlpha;
+
+        if (stepDist > 0.02) {
+          mesh.userData.walkPhase += Math.min(0.4, stepDist * 2.2);
+        } else {
+          mesh.userData.walkPhase *= 0.85;
+        }
+
+        const swing = Math.sin(mesh.userData.walkPhase) * 0.52;
+        if (mesh.userData.armL && mesh.userData.armR) {
+          mesh.userData.armL.rotation.x = swing;
+          mesh.userData.armR.rotation.x = -swing;
+        }
+        if (mesh.userData.legL && mesh.userData.legR) {
+          mesh.userData.legL.rotation.x = -swing * 0.85;
+          mesh.userData.legR.rotation.x = swing * 0.85;
         }
       });
     }
@@ -3056,26 +1611,26 @@
 
     // -----------------------------------------------------------------------
     // 13. BOUCLE D'ANIMATION PRINCIPALE & ÉVÉNEMENTS UI
-      // Légère animation vivante des arbres, nuages, roseaux, particules et de l'eau
+    // -----------------------------------------------------------------------
+    let lastFrameTime = performance.now();
+
+    function animateLoop(now) {
+      const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+      lastFrameTime = now;
+
       if (waterMeshRef) {
-        waterMeshRef.position.y = 0.16 + Math.sin(now * 0.0022) * 0.025;
-      }
-      if (ambientParticlesRef) {
-        ambientParticlesRef.rotation.y = now * 0.00004;
-        ambientParticlesRef.position.y = Math.sin(now * 0.001) * 0.25;
+        waterMeshRef.position.y = 0.15 + Math.sin(now * 0.002) * 0.02;
       }
       for (let i = 0; i < animatedProps.length; i++) {
         const prop = animatedProps[i];
-        if (prop.kind === 'cloud') {
-          prop.obj.position.x += Math.cos(now * 0.0002 + prop.phase) * 0.004;
-        } else {
-          prop.obj.rotation.z = Math.sin(now * 0.0012 + prop.phase) * prop.amp;
-        }
+        prop.obj.rotation.z = Math.sin(now * 0.0012 + prop.phase) * prop.amp;
       }
 
       updatePlayerMovement(dt);
+      interpolateRemoteAvatars(dt);
       updateRoundTimerAndPhases();
       renderer.render(scene, camera);
+      requestAnimationFrame(animateLoop);
     }
 
     window.addEventListener('resize', () => {
